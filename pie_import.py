@@ -317,7 +317,8 @@ class Importer():
                 sh_polygons = []
 
                 for p in level['SHADOWPOLYGONS']:
-                    sh_polygons.append((p[2], p[3], p[4]))
+                    # same winding reversal as the level polygons above
+                    sh_polygons.append((p[2], p[4], p[3]))
 
                 shMesh.from_pydata(sh_points, [], sh_polygons)
 
