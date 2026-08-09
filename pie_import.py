@@ -73,6 +73,9 @@ class Importer():
         'PIE', 'TYPE', 'INTERPOLATE', 'TEXTURE', 'NORMALMAP', 'SPECULARMAP', 'TCMASK', 'EVENT',
         'LEVELS', 'LEVEL', 'POINTS', 'NORMALS', 'POLYGONS', 'CONNECTORS',
         'ANIMOBJECT', 'SHADOWPOINTS', 'SHADOWPOLYGONS',
+        # deprecated and ignored by the game, listed here so that they end
+        # the preceding block instead of being read as data for it
+        'MATERIALS', 'SHADERS',
     ]
 
     def pie_parse(self, pieFile):
