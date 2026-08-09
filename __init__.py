@@ -25,6 +25,7 @@ import os
 from . import pie_export
 from . import pie_import
 from . import pie_material
+from . import pie_model
 from .shared import *
 from bpy.types import Scene, Object
 from bpy.props import \
@@ -59,6 +60,10 @@ DESC_ROOT_INTERPOLATE = f'''Toggles sub-keyframe interpolation for the anim obje
 DESC_LEV_ANIMTIME = f'''Amount of time each animation cycles takes to complete'''
 DESC_LEV_ANIMCYCLE = f'''Number of times an animation will repeat.\n"0" indicates that the animation will loop indefinitely'''
 DESC_LEV_EXPNORNMAL = f'''Writes a NORMALS block holding the mesh's split normals.\nThe game needs one to shade the level with tangent space normal maps rather than object space ones'''
+
+DESC_MAKE_NAME = f'''Name for the new model, which is also the exported file name'''
+DESC_MAKE_TRANSFORMS = f'''Bakes each object's transform into its mesh.\nA level's placement in the file is its geometry, so a transform which is left on the object is not exported'''
+DESC_MAKE_MATERIALS = f'''Reads texture names out of the first material, which is how a model brought in from another format keeps its maps'''
 
 DESC_IMPORT_FILEPATH = f'''File path used for importing a .pie file'''
 DESC_IMPORT_MATERIALS = f'''Builds a material from the model's texture maps so that it is not imported untextured'''
@@ -474,6 +479,9 @@ class PIE_ObjectPanel(bpy.types.Panel):
 
         layout.prop(field, 'pieType', text='PIE Object Type')
 
+        if field.pieType == 'NONE' and context.object.type == 'MESH':
+            layout.operator('pie.make_model')
+
         if field.pieType == 'ROOT':
             layout.prop(field, 'pieVersion', text='PIE Version')
             layout.prop(field, 'event1', text='Event 1')
@@ -521,6 +529,60 @@ class PIE_ObjectPanel(bpy.types.Panel):
         col.prop(field, 'reserved', text='Reserved (Compatibility)')
         col.prop(field, 'stretch', text='Do not stretch to terrain')
         col.prop(field, 'tcMask', text='Team Colored')
+
+
+class PIE_MakeModelOperation(bpy.types.Operator):
+    """Build a PIE root and levels around the selected meshes"""
+    bl_idname = 'pie.make_model'
+    bl_label = 'Make PIE model from selected meshes'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    name: StrProp(name='Name', description=DESC_MAKE_NAME, default='')
+    applyTransforms: BoolProp(
+        name='Apply Transforms', description=DESC_MAKE_TRANSFORMS,
+        default=True
+    )
+    readMaterials: BoolProp(
+        name='Read Texture Names', description=DESC_MAKE_MATERIALS,
+        default=True
+    )
+
+    @classmethod
+    def poll(cls, context):
+        return any(ob.type == 'MESH' for ob in context.selected_objects)
+
+    def invoke(self, context, event):
+        if not self.name:
+            active = context.object
+            self.name = active.name if active else 'model'
+
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        meshObs = sorted(
+            (ob for ob in context.selected_objects if ob.type == 'MESH'),
+            key=pie_export.naturalNameKey
+        )
+
+        if not meshObs:
+            self.report({'ERROR'}, 'Select at least one mesh')
+            return {'CANCELLED'}
+
+        for ob in meshObs:
+            if ob.pie_object_prop.pieType != 'NONE':
+                self.report(
+                    {'ERROR'},
+                    '{n} is already part of a PIE model'.format(n=ob.name)
+                )
+                return {'CANCELLED'}
+
+        pie_model.makePieModel(
+            context, self.name or 'model', meshObs,
+            applyTransforms=self.applyTransforms,
+            readMaterials=self.readMaterials
+        )
+
+        return {'FINISHED'}
 
 
 class PIE_ObjectOptions(bpy.types.PropertyGroup):
@@ -821,6 +883,7 @@ class PIE_ImportOperation(bpy.types.Operator):
 
 
 classes = (
+    PIE_MakeModelOperation,
     PIE_ExportOperation,
     PIE_ExportOperationQuick,
     PIE_ExportOptions,
