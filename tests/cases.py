@@ -741,6 +741,76 @@ def test_texture_directories_searched_in_order():
     return '{n} folder(s) searched'.format(n=len(dirs))
 
 
+def test_changing_version_keeps_the_textures():
+    """The two versions hold texture maps in different fields, so writing
+    a model out as the other one used to leave it with none at all, which
+    the game refuses to load."""
+    source = writeFile('upgrade.pie', MINIMAL)
+    emptyScene()
+    importPie(source)
+
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    root.pie_object_prop.pieVersion = '4'
+
+    directives, _ = readPie(exportPie('upgrade'))
+    textures = [d for d in directives if d[0] == 'TEXTURE']
+
+    check(textures and textures[0][2] == 'page-1-test.png',
+          'the texture was lost on the way to version 4: '
+          + str(directives))
+
+    # and back the other way, from the list to the older fields
+    emptyScene()
+    importPie(source)
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    root.pie_object_prop.pieVersion = '4'
+    fourth = exportPie('upgrade')
+
+    emptyScene()
+    importPie(fourth)
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    root.pie_object_prop.pieVersion = '3'
+
+    directives, _ = readPie(exportPie('upgrade'))
+    textures = [d for d in directives if d[0] == 'TEXTURE']
+
+    check(textures and textures[0][2] == 'page-1-test.png',
+          'the texture was lost on the way back to version 3: '
+          + str(directives))
+
+    return 'carried both ways'
+
+
+def test_team_mask_named_only_when_upgrading():
+    """The game works the mask name out for any version, so writing it
+    into a model whose version has not changed would alter a file which
+    was already right."""
+    body = MINIMAL.replace('TYPE 200', 'TYPE 10200')
+
+    # unchanged version, nothing added
+    source, exported = roundTrip('flagged', body)
+    check(not [d for d in exported[0] if d[0] == 'TCMASK'],
+          'a mask was named on a plain round trip')
+
+    # version changed, the name the game would have used is written
+    emptyScene()
+    importPie(writeFile('flagged.pie', body))
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    root.pie_object_prop.pieVersion = '4'
+
+    directives, _ = readPie(exportPie('flagged'))
+    masks = [d for d in directives if d[0] == 'TCMASK']
+
+    check(masks and masks[0][2] == 'page-1_tcmask.png',
+          'the mask name was not written on upgrade: ' + str(directives))
+
+    return 'only on a version change'
+
+
 # ---------------------------------------------------------------- packaging ---
 
 def test_extension_manifest_is_valid():
