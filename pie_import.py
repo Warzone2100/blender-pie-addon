@@ -23,6 +23,7 @@ import bpy
 import bmesh
 import os
 import math
+from . import pie_material
 from .shared import getTexAnimGrp
 
 
@@ -185,6 +186,21 @@ class Importer():
 
         return pie_info
 
+    def pie_buildMaterial(self, pieParse, level, meshOb, tangentSpace):
+        """Attach a material built from the level's texture maps."""
+        maps = pie_material.resolveTexMaps(
+            pieParse['TEXMAPS'], level['TEXMAPS']
+        )
+
+        if not maps:
+            return
+
+        material = pie_material.getMaterial(
+            maps, self.texDir, tangentSpace, self.teamColour, self.missing
+        )
+
+        meshOb.data.materials.append(material)
+
     def pie_generateBlenderObjects(self, pieParse, pieName):
         armature = bpy.data.armatures.new(pieName)
         armatureObject = bpy.data.objects.new(pieName, armature)
@@ -311,9 +327,13 @@ class Importer():
 
             # * NORMALS * #
 
-            meshOb.pie_object_prop.exportNormals = self.pie_loadNormals(
-                mesh, level
-            )
+            hasNormals = self.pie_loadNormals(mesh, level)
+            meshOb.pie_object_prop.exportNormals = hasNormals
+
+            # * MATERIAL * #
+
+            if self.createMaterials:
+                self.pie_buildMaterial(pieParse, level, meshOb, hasNormals)
 
             # * SHADOW POINTS/POLYGONS * #
 
@@ -528,6 +548,12 @@ class Importer():
 
     def pie_run_import(self, scene, piePath, pieName):
         self.scene = scene
+        self.missing = []
+
+        options = scene.pie_import_prop
+        self.createMaterials = options.createMaterials
+        self.teamColour = tuple(options.teamColour)
+        self.texDir = pie_material.findTextureDir(piePath, options.texDir)
 
         pieParse = self.pie_parse(piePath)
 
