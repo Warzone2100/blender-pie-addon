@@ -54,6 +54,19 @@ def getCornerNormals(bm, sourceMesh, name):
         bpy.data.meshes.remove(mesh)
 
 
+# The game builds its index buffer with 16 bit indices, and a level which
+# carries normals gets one vertex per polygon corner, so it refuses to load
+# a level past this count rather than shading it wrongly.
+MAX_LEVEL_POLYGONS = 8192
+
+# The set the game and WMIT both accept in a texture page name
+TEXTURE_NAME_CHARS = re.compile(r'^[A-Za-z0-9._\-]+$')
+
+
+def isValidTextureName(name):
+    return bool(TEXTURE_NAME_CHARS.match(name))
+
+
 def hasNormalMap(root, child):
     """True when either the root or the level names a normal map."""
     if root.pie_object_prop.normal:
@@ -131,6 +144,18 @@ class Exporter():
     def note(self, message):
         self.log('NOTE: ' + message)
 
+    def error(self, message):
+        self.log('ERROR: ' + message)
+        self.errors.append(message)
+
+    def checkTextureName(self, nameStr, slot, name):
+        if not isValidTextureName(name):
+            self.error(
+                '{pie}: {slot} name "{name}" has characters the game cannot '
+                'resolve, allowed are letters, digits, dot, underscore and '
+                'hyphen'.format(pie=nameStr, slot=slot, name=name)
+            )
+
     def warn(self, message):
         self.log('WARNING: ' + message)
         self.warnings.append(message)
@@ -178,6 +203,7 @@ class Exporter():
     def pie_export(self, scene, path, obs):
         self.scene = scene
         self.warnings = []
+        self.errors = []
 
         for ob in obs:
 
@@ -206,25 +232,25 @@ class Exporter():
             )
 
             if version in ['2', '3']:
-                if obProp.texture:
-                    pieFile.write(
-                        '\nTEXTURE 0 {str} 0 0'.format(str=obProp.texture)
-                    )
-                if obProp.tcmaskTexture:
-                    pieFile.write(
-                        '\nTCMASK 0 {str}'.format(str=obProp.tcmaskTexture)
-                    )
-                if obProp.normal:
-                    pieFile.write(
-                        '\nNORMALMAP 0 {str}'.format(str=obProp.normal)
-                    )
-                if obProp.specular:
-                    pieFile.write(
-                        '\nSPECULARMAP 0 {str}'.format(str=obProp.specular)
-                    )
+                for slot, name in (('TEXTURE', obProp.texture),
+                                   ('TCMASK', obProp.tcmaskTexture),
+                                   ('NORMALMAP', obProp.normal),
+                                   ('SPECULARMAP', obProp.specular)):
+                    if not name:
+                        continue
+
+                    self.checkTextureName(nameStr, slot, name)
+
+                    if slot == 'TEXTURE':
+                        pieFile.write('\nTEXTURE 0 {str} 0 0'.format(str=name))
+                    else:
+                        pieFile.write(
+                            '\n{slot} 0 {str}'.format(slot=slot, str=name)
+                        )
             else:
                 for txm in ob.pie_tex_maps:
                     if txm.name:
+                        self.checkTextureName(nameStr, txm.slot, txm.name)
                         pieFile.write(
                             '\n{} {} {}'.format(
                                 txm.slot, txm.tileset, txm.name
@@ -301,11 +327,20 @@ class Exporter():
                         for txm in child.pie_tex_maps:
 
                             if txm.name:
+                                self.checkTextureName(
+                                    nameStr, txm.slot, txm.name
+                                )
                                 pieFile.write(
                                     '\n{} {} {}'.format(
                                         txm.slot, txm.tileset, txm.name
                                     )
                                 )
+
+                    if not bm.verts:
+                        # the game expects both directives on every level,
+                        # and ships placeholder models which have neither
+                        # points nor polygons
+                        pieFile.write('\nPOINTS 0')
 
                     if bm.verts:
                         self.log(
@@ -341,6 +376,15 @@ class Exporter():
                         )
 
                         faceStr += '\nPOLYGONS {num}'.format(num=len(bm.faces))
+
+                        if len(bm.faces) > MAX_LEVEL_POLYGONS:
+                            self.error(
+                                '{pie} level {num} has {n} polygons, and the '
+                                'game refuses to load a level past {max}'
+                                .format(pie=nameStr, num=lvl,
+                                        n=len(bm.faces),
+                                        max=MAX_LEVEL_POLYGONS)
+                            )
 
                         if childProp.exportNormals:
                             normalStr = self.pie_buildNormals(
@@ -454,6 +498,13 @@ class Exporter():
 
                         pieFile.write(normalStr)
                         pieFile.write(faceStr)
+
+                    if not bm.faces:
+                        pieFile.write('\nPOLYGONS 0')
+                        self.note(
+                            '{pie} level {num} is empty'
+                            .format(pie=nameStr, num=lvl)
+                        )
 
                     connectorObs = []
                     for connector in child.children:

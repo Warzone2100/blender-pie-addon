@@ -49,6 +49,7 @@ can change the result.
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -85,9 +86,15 @@ def loadAddon():
 
 # ------------------------------------------------------------ inspection ---
 
+# what the game refuses to load, rather than merely shades oddly
+MAX_LEVEL_POLYGONS = 8192
+TEXTURE_NAME_CHARS = re.compile(r'^[A-Za-z0-9._\-]+$')
+
+
 def readLevels(path):
-    """Level sizes and header directives of a written .pie."""
+    """Level sizes, header directives and texture names of a .pie."""
     directives = []
+    names = []
     levels = []
     counts = None
 
@@ -106,6 +113,9 @@ def readLevels(path):
 
         if key in ('TEXTURE', 'TCMASK', 'NORMALMAP', 'SPECULARMAP'):
             directives.append(key)
+
+            if len(tokens) > 2:
+                names.append((key, tokens[2]))
         elif key == 'LEVEL':
             counts = {'points': 0, 'normals': 0, 'polygons': 0}
             levels.append(counts)
@@ -113,22 +123,33 @@ def readLevels(path):
             counts[key.lower()] = int(tokens[1])
             ii += int(tokens[1])
 
-    return directives, levels
+    return directives, names, levels
 
 
 def inspect(path):
     """Return (errors, notes) for one written model."""
     errors = []
     notes = []
-    directives, levels = readLevels(path)
+    directives, names, levels = readLevels(path)
 
     if not levels:
         errors.append('no levels written')
 
+    for key, name in names:
+        if not TEXTURE_NAME_CHARS.match(name):
+            errors.append('%s name %r cannot be resolved by the game'
+                          % (key, name))
+
     for ii, level in enumerate(levels, start=1):
         if not level['polygons']:
-            errors.append('level %d has no polygons' % ii)
+            # the game ships placeholder models which have none
+            notes.append('level %d is empty' % ii)
             continue
+
+        if level['polygons'] > MAX_LEVEL_POLYGONS:
+            errors.append('level %d has %d polygons, past the %d the game '
+                          'will load'
+                          % (ii, level['polygons'], MAX_LEVEL_POLYGONS))
 
         if level['normals'] and level['normals'] != level['polygons']:
             # the game drops the whole block on a mismatch and says nothing
@@ -390,6 +411,7 @@ def convert(addon, root, source, outDir, options, args):
                 bpy.context.scene, destDir + os.sep, roots
             )
             result['warnings'] = list(addon.exporter.warnings)
+            result['errors'] += list(addon.exporter.errors)
     except (OSError, ValueError, RuntimeError) as err:
         result['errors'].append('export: %s' % err)
         return result

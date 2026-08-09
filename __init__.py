@@ -693,6 +693,9 @@ class PIE_ExportOperationQuick(bpy.types.Operator):
             for message in exporter.warnings:
                 self.report({'WARNING'}, message)
 
+            for message in exporter.errors:
+                self.report({'ERROR'}, message)
+
         return {'FINISHED'}
 
 
@@ -737,6 +740,9 @@ class PIE_ExportOperation(bpy.types.Operator):
 
             for message in exporter.warnings:
                 self.report({'WARNING'}, message)
+
+            for message in exporter.errors:
+                self.report({'ERROR'}, message)
 
         return {'FINISHED'}
 
