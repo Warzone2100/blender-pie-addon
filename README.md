@@ -44,6 +44,17 @@ The scripts in this addon currently support importing and exporting the followin
 
 *1. There may be some cases Blender will not interpret rotation keys in the same manner as the game.
 
+### Batch conversion
+
+Models can be converted or checked without opening Blender:
+
+```
+blender --background --factory-startup --python tools/pie_batch.py -- --out converted models/
+blender --background --factory-startup --python tools/pie_batch.py -- --check models/
+```
+
+`--check` reads and rewrites every model into a temporary folder and throws the result away, reporting anything wrong with what it produced. It exits non-zero if any model failed, so a build can gate on it, and `--json` writes the full report. `--factory-startup` keeps a local Blender configuration from changing the result.
+
 Importing also builds a material from the model's texture maps, so a model arrives textured rather than grey. Textures are looked for in a `texpages` folder at or above the model. The preview can either use a Principled BSDF or follow the game's own lighting, and it reads the normal map through whichever branch the game will use for that level.
 
 ## Usage
