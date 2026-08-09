@@ -26,7 +26,8 @@ import math
 import os
 import re
 from . import pie_material
-from .shared import getTexAnimGrp, PIE_POLY_TEX, PIE_POLY_TEXANIM
+from .shared import getTexAnimGrp, getActionCurves, \
+    PIE_POLY_TEX, PIE_POLY_TEXANIM
 
 
 def getCornerNormals(bm, sourceMesh, name):
@@ -606,7 +607,7 @@ class Exporter():
                         )
                         bName = '["{name}"]'.format(name=child.parent_bone)
                         success = False
-                        for fcurve in ob.animation_data.action.fcurves:
+                        for fcurve in getActionCurves(ob.animation_data):
 
                             if (cName in fcurve.data_path or
                                     pName in fcurve.data_path or
