@@ -54,6 +54,20 @@ The scripts in this addon currently support importing and exporting the followin
 
 `Make PIE model from selected meshes` in the PIE Object panel builds the root object and the levels around meshes which are not part of a model yet. Object transforms are baked into the mesh, because a level's placement in the file is its geometry, and texture names are read out of the material where there is one.
 
+### Tests
+
+```
+blender --background --factory-startup --python tests/run.py
+```
+
+Most of the tests build what they need in Blender and read the result back, so they need nothing but Blender. Point `--corpus` at a folder of models to also run every one of them through an import and an export and compare the two:
+
+```
+blender --background --factory-startup --python tests/run.py -- --corpus path/to/models
+```
+
+The run exits non-zero if any test fails.
+
 ### Batch conversion
 
 Models can be converted or checked without opening Blender:

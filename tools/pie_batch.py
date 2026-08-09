@@ -353,8 +353,10 @@ def readObj(addon, source, args):
                 extra['TCMASK'] = tcmasks[material.name]
 
     name = os.path.splitext(os.path.basename(source))[0]
+    # an .obj which carries vn records is holding its own normals
     root = addon.pie_model.makePieModel(bpy.context, name, meshObs,
-                                        extraTexMaps=extra)
+                                        extraTexMaps=extra,
+                                        exportNormals=None)
 
     if args.normals != 'auto':
         for ob in meshObs:
