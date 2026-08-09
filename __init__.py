@@ -24,6 +24,7 @@ import bmesh
 import os
 from . import pie_export
 from . import pie_import
+from . import pie_material
 from .shared import *
 from bpy.types import Scene, Object
 from bpy.props import \
@@ -31,6 +32,7 @@ from bpy.props import \
     PointerProperty as PointerProp, \
     IntProperty as IntProp, \
     FloatProperty as FloatProp, \
+    FloatVectorProperty as FloatVectorProp, \
     EnumProperty as EnumProp, \
     StringProperty as StrProp, \
     CollectionProperty as ColProp
@@ -59,6 +61,9 @@ DESC_LEV_ANIMCYCLE = f'''Number of times an animation will repeat.\n"0" indicate
 DESC_LEV_EXPNORNMAL = f'''Writes a NORMALS block holding the mesh's split normals.\nThe game needs one to shade the level with tangent space normal maps rather than object space ones'''
 
 DESC_IMPORT_FILEPATH = f'''File path used for importing a .pie file'''
+DESC_IMPORT_MATERIALS = f'''Builds a material from the model's texture maps so that it is not imported untextured'''
+DESC_IMPORT_TEXDIR = f'''Where to look for texture pages.\nA "texpages" folder at or above the model is used first, so this is only needed for other layouts'''
+DESC_IMPORT_TEAM = f'''Team colour used to preview the TCMask.\nChanging it affects materials built afterwards'''
 DESC_EXPORT_DIRECTORY = f'''File directory used for exporting .pie files'''
 
 
@@ -681,6 +686,18 @@ class PIE_ExportOperation(bpy.types.Operator):
 importer = pie_import.Importer()
 
 
+def reportMissingTextures(operator, importer):
+    if not importer.missing:
+        return
+
+    operator.report(
+        {'WARNING'},
+        'Texture(s) not found in {d}: {n}'.format(
+            d=importer.texDir, n=', '.join(sorted(set(importer.missing)))
+        )
+    )
+
+
 class PIE_ImportPanel(bpy.types.Panel):
     bl_idname = 'OBJECT_PT_PIE_ImportPanel'
     bl_label = 'PIE Import'
@@ -692,14 +709,40 @@ class PIE_ImportPanel(bpy.types.Panel):
         layout = self.layout
         scene = context.scene
 
-        layout.prop(scene.pie_import_prop, 'pieFile', text='.pie File')
-        layout.prop(scene.pie_import_prop, 'rootDir', text='Directory')
+        field = scene.pie_import_prop
+
+        layout.prop(field, 'pieFile', text='.pie File')
+        layout.prop(field, 'rootDir', text='Directory')
         layout.operator('pie.import_quick', text='Import .pie Model')
+
+        layout.separator()
+        layout.prop(field, 'createMaterials')
+
+        if field.createMaterials:
+            box = layout.box()
+            box.prop(field, 'texDir')
+            box.prop(field, 'teamColour')
+            box.label(
+                icon='INFO',
+                text='Preview only: the game does not use Principled'
+            )
 
 
 class PIE_ImportOptions(bpy.types.PropertyGroup):
     pieFile: StrProp(name='pieFile', default='')
-    rootDir: StrProp(name='rootDir', default='')
+    rootDir: StrProp(name='rootDir', default='', subtype='DIR_PATH')
+    createMaterials: BoolProp(
+        options=set(), name='Create Materials',
+        description=DESC_IMPORT_MATERIALS, default=True
+    )
+    texDir: StrProp(
+        options=set(), name='Texture Directory',
+        description=DESC_IMPORT_TEXDIR, default='', subtype='DIR_PATH'
+    )
+    teamColour: FloatVectorProp(
+        options=set(), name='Team Colour', description=DESC_IMPORT_TEAM,
+        subtype='COLOR', size=3, min=0.0, max=1.0, default=(0.0, 1.0, 0.0)
+    )
 
 
 class PIE_ImportOperationQuick(bpy.types.Operator):
@@ -729,6 +772,8 @@ class PIE_ImportOperationQuick(bpy.types.Operator):
             self.report({'ERROR'}, 'Could not import: {e}'.format(e=err))
             return {'CANCELLED'}
 
+        reportMissingTextures(self, importer)
+
         return {'FINISHED'}
 
 
@@ -755,6 +800,8 @@ class PIE_ImportOperation(bpy.types.Operator):
         except (OSError, ValueError) as err:
             self.report({'ERROR'}, 'Could not import: {e}'.format(e=err))
             return {'CANCELLED'}
+
+        reportMissingTextures(self, importer)
 
         return {'FINISHED'}
 
