@@ -811,6 +811,112 @@ def test_team_mask_named_only_when_upgrading():
     return 'only on a version change'
 
 
+def test_animation_read_from_the_bound_slot():
+    """From Blender 4.4 one action can animate several objects, each in
+    its own slot, and the flat list on the action only reaches the first,
+    so a model bound to any other slot exported the wrong animation."""
+    emptyScene()
+    first = bpy.data.objects.new('first', None)
+    second = bpy.data.objects.new('second', None)
+    bpy.context.collection.objects.link(first)
+    bpy.context.collection.objects.link(second)
+
+    action = bpy.data.actions.new('shared')
+
+    first.animation_data_create()
+    first.animation_data.action = action
+    action.fcurves.new('location', index=0).keyframe_points.insert(0, 1.0)
+
+    if getattr(action, 'slots', None) is None:
+        raise Skip('this Blender has no action slots')
+
+    second.animation_data_create()
+    second.animation_data.action = action
+    slot = action.slots.new(id_type='OBJECT', name='second')
+    second.animation_data.action_slot = slot
+    channels = action.layers[0].strips[0].channelbag(slot, ensure=True)
+    channels.fcurves.new('location', index=1).keyframe_points.insert(0, 2.0)
+
+    flat = [f.array_index for f in action.fcurves]
+    bound = [f.array_index
+             for f in ADDON.shared.getActionCurves(second.animation_data)]
+
+    check(flat == [0],
+          'the flat list changed shape, this test needs rewriting: '
+          + str(flat))
+    check(bound == [1],
+          'the second slot gave {b} instead of its own curve'
+          .format(b=bound))
+
+    return 'the right slot of 2'
+
+
+def test_action_slot_bound_and_named():
+    """From Blender 4.4 an action keeps its curves in a slot, and one is
+    only made once a curve exists. Assigning the action before that left
+    the object bound to nothing, and an unbound object does not animate,
+    which is every model with a single animated level."""
+    emptyScene()
+    importPie(writeFile('slotname.pie', MINIMAL + (
+        'ANIMOBJECT 100 0 2\n'
+        '\t0 0 0 0 0 0 0 1 1 1\n'
+        '\t1 100 0 0 0 0 0 1 1 1\n'
+    )))
+
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    slot = getattr(root.animation_data, 'action_slot', None)
+
+    if slot is None:
+        raise Skip('this Blender has no action slots')
+
+    check(slot.name_display == 'slotname',
+          'the slot is called {n}'.format(n=slot.name_display))
+
+    bone = root.pose.bones[0]
+    seen = []
+
+    for frame in (0, 1):
+        bpy.context.scene.frame_set(frame)
+        seen.append(tuple(round(c, 4) for c in bone.location))
+
+    check(len(set(seen)) > 1,
+          'the bone does not move, so the action is not reaching it: '
+          + str(seen))
+
+    return slot.identifier
+
+
+def test_shared_action_is_not_removed():
+    """Removing an action takes every slot in it, so re-importing a model
+    would take another object's animation with it."""
+    emptyScene()
+    source = writeFile('anim.pie', MINIMAL + (
+        'ANIMOBJECT 100 0 2\n'
+        '\t0 0 0 0 0 0 0 1 1 1\n'
+        '\t1 100 0 0 0 0 0 1 1 1\n'
+    ))
+    importPie(source)
+
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    action = root.animation_data.action
+    check(action is not None, 'the model imported without an action')
+
+    # something else takes it over as well
+    other = bpy.data.objects.new('other', None)
+    bpy.context.collection.objects.link(other)
+    other.animation_data_create()
+    other.animation_data.action = action
+
+    importPie(source)
+
+    check(other.animation_data.action is not None,
+          "re-importing took the other object's action away")
+
+    return 'kept'
+
+
 # ---------------------------------------------------------------- packaging ---
 
 def test_extension_manifest_is_valid():

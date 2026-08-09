@@ -11,6 +11,9 @@ PIE_POLY_KNOWN = PIE_POLY_TEX | PIE_POLY_TEXANIM
 PIE_TYPE_TCMASK = 0x10000
 
 
+import bpy
+
+
 e_PieVersion = (
     ('2', 'PIE 2', 'Legacy format.'),
     ('3', 'PIE 3', 'Stable format.'),
@@ -68,6 +71,84 @@ e_TexMapTileset = (
     ('1', 'Urban', 'This texture will be used on game maps which use the Urban tileset'),
     ('2', 'Rockies', 'This texture will be used on game maps which use the Rockies tileset'),
 )
+
+
+def getActionCurves(animData):
+    """The curves of the slot this animated object is bound to.
+
+    From Blender 4.4 one action can animate several objects, each bound to
+    its own slot, and the flat list on the action only reaches the first
+    of them. Earlier versions have no slots and the flat list is all there
+    is.
+    """
+    action = animData.action
+
+    if action is None:
+        return []
+
+    slot = getattr(animData, 'action_slot', None)
+
+    if slot is None:
+        return action.fcurves
+
+    for layer in action.layers:
+        for strip in layer.strips:
+            channels = strip.channelbag(slot)
+
+            if channels is not None:
+                return channels.fcurves
+
+    return action.fcurves
+
+
+def bindActionSlot(animData, name):
+    """Bind the object to a slot in its action and name it after the model.
+
+    From Blender 4.4 an action keeps its curves in a slot, and the first
+    one is only made when the first curve is added. An action assigned
+    before that happens leaves the object bound to nothing, and an object
+    bound to nothing is not animated at all.
+    """
+    action = animData.action
+
+    if action is None or not hasattr(animData, 'action_slot'):
+        return
+
+    slots = getattr(action, 'slots', None)
+
+    if not slots:
+        return
+
+    if animData.action_slot is None:
+        animData.action_slot = slots[0]
+
+    slot = animData.action_slot
+
+    # identifier is the display name with a two letter kind in front of it
+    # and is not writable, name_display is the part which is
+    if slot is not None and hasattr(slot, 'name_display'):
+        slot.name_display = name
+
+
+def actionIsShared(action, owner):
+    """True when something other than this object is bound to the action.
+
+    Removing an action takes every slot in it, so a shared one has to be
+    left where it is.
+    """
+    if getattr(action, 'slots', None) is not None and len(action.slots) > 1:
+        return True
+
+    for ob in bpy.data.objects:
+        if ob is owner:
+            continue
+
+        animData = ob.animation_data
+
+        if animData is not None and animData.action is action:
+            return True
+
+    return False
 
 
 def findPieRootObject(ob):

@@ -24,8 +24,8 @@ import bmesh
 import os
 import math
 from . import pie_material
-from .shared import getTexAnimGrp, PIE_POLY_TEX, PIE_POLY_TEXANIM, \
-    PIE_POLY_KNOWN
+from .shared import getTexAnimGrp, bindActionSlot, actionIsShared, \
+    PIE_POLY_TEX, PIE_POLY_TEXANIM, PIE_POLY_KNOWN
 
 
 def convertStrListToFloatList(ls):
@@ -283,9 +283,21 @@ class Importer():
 
         currentLvl = 0
 
-        for action in bpy.data.actions:
-            if action.name == pieName + ' Anim':
-                bpy.data.actions.remove(action)
+        for action in list(bpy.data.actions):
+            if action.name != pieName + ' Anim':
+                continue
+
+            # from Blender 4.4 an action can hold animation for several
+            # objects, and removing it takes all of them with it
+            if actionIsShared(action, armatureObject):
+                self.warnings.append(
+                    '{n} is animated by an action which something else '
+                    'uses, so a new one was made rather than replacing it'
+                    .format(n=pieName)
+                )
+                continue
+
+            bpy.data.actions.remove(action)
 
         for level in pieParse['LEVELS']:
             currentLvl += 1
@@ -505,6 +517,10 @@ class Importer():
 
             bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
 
+        # the slot only exists once the action holds a curve, so this can
+        # only happen after every level has been read
+        if armatureObject.animation_data is not None:
+            bindActionSlot(armatureObject.animation_data, pieName)
 
     def pie_loadNormals(self, mesh, level):
         """Apply a level's NORMALS block as Blender custom split normals.
