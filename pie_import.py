@@ -24,7 +24,8 @@ import bmesh
 import os
 import math
 from . import pie_material
-from .shared import getTexAnimGrp
+from .shared import getTexAnimGrp, PIE_POLY_TEX, PIE_POLY_TEXANIM, \
+    PIE_POLY_KNOWN
 
 
 def convertStrListToFloatList(ls):
@@ -34,10 +35,31 @@ def convertStrListToIntList(ls):
     return [int(word) for word in ls]
 
 def convertPolygonList(ls):
-    """First 5 elements are definitely int,
+    """The flags are hexadecimal, the next 4 are int,
     following elements are actually floats
     """
-    out = [int(word) for word in ls[:5]]
+    flags = int(ls[0], 16)
+
+    # the flags decide how long the line is: a textured polygon carries 6
+    # texture coordinates, and an animated one 4 animation values before
+    # them, so reading it against the wrong length silently shifts the
+    # coordinates rather than failing
+    expected = 5
+
+    if flags & PIE_POLY_TEX:
+        expected += 6
+
+    if flags & PIE_POLY_TEXANIM:
+        expected += 4
+
+    if len(ls) < expected:
+        raise ValueError(
+            'polygon with flags {f:x} needs {e} values, found {g}'.format(
+                f=flags, e=expected, g=len(ls)
+            )
+        )
+
+    out = [flags] + [int(word) for word in ls[1:5]]
     for i in range(5, len(ls)):
         out.append(float(ls[i]))
     return out
@@ -106,6 +128,8 @@ class Importer():
             return self.pie_read(pie, os.path.basename(pieFile))
 
     def pie_read(self, pie, pieName):
+
+        self.polygonFlags = set()
 
         pie_info = {
             'PIE': 0,
@@ -187,6 +211,7 @@ class Importer():
 
                     elif reading == 'POLYGONS':
                         result = tuple(convertPolygonList(ls))
+                        self.polygonFlags.add(result[0])
 
                     elif reading == 'ANIMOBJECT':
                         result = tuple(convertAnimTransformList(ls))
@@ -292,7 +317,7 @@ class Importer():
                 # m is for modifying the index taken as UV data
                 # depending on if the PIE polygon is animated.
                 m = 0
-                if int(p[0] == 4200):
+                if p[0] & PIE_POLY_TEXANIM:
                     animatedPolygons.append(ii)
                     m = 4
 
@@ -572,6 +597,7 @@ class Importer():
     def pie_run_import(self, scene, piePath, pieName, options=None):
         self.scene = scene
         self.missing = []
+        self.warnings = []
 
         if options is None:
             options = ImportOptions.fromScene(scene)
@@ -582,6 +608,16 @@ class Importer():
         self.texDir = pie_material.findTextureDir(piePath, options.texDir)
 
         pieParse = self.pie_parse(piePath)
+
+        unknown = sorted(f for f in self.polygonFlags if f & ~PIE_POLY_KNOWN)
+
+        if unknown:
+            self.warnings.append(
+                '{f}: polygon flags {v} carry bits the format does not '
+                'define, and only the textured and animated ones are kept'
+                .format(f=pieName,
+                        v=', '.join('{:x}'.format(u) for u in unknown))
+            )
 
         try:
             self.pie_generateBlenderObjects(pieParse, pieName)

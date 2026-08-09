@@ -387,6 +387,7 @@ def convert(addon, root, source, outDir, options, args):
         else:
             addon.importer.pie_import(bpy.context.scene, source, options)
             result['missingTextures'] = sorted(set(addon.importer.missing))
+            result['warnings'] += list(addon.importer.warnings)
     except (OSError, ValueError, RuntimeError) as err:
         result['errors'].append('import: %s' % err)
         return result
@@ -410,7 +411,7 @@ def convert(addon, root, source, outDir, options, args):
             addon.exporter.pie_export(
                 bpy.context.scene, destDir + os.sep, roots
             )
-            result['warnings'] = list(addon.exporter.warnings)
+            result['warnings'] += list(addon.exporter.warnings)
             result['errors'] += list(addon.exporter.errors)
     except (OSError, ValueError, RuntimeError) as err:
         result['errors'].append('export: %s' % err)

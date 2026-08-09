@@ -1,3 +1,11 @@
+# Polygon line flags. The game reads the field as hexadecimal and tests
+# these two bits: one says texture coordinates follow on the line, the other
+# that four texture animation values come before them.
+PIE_POLY_TEX = 0x200
+PIE_POLY_TEXANIM = 0x4000
+PIE_POLY_KNOWN = PIE_POLY_TEX | PIE_POLY_TEXANIM
+
+
 e_PieVersion = (
     ('2', 'PIE 2', 'Legacy format.'),
     ('3', 'PIE 3', 'Stable format.'),

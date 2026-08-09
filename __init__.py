@@ -850,6 +850,9 @@ class PIE_ImportOperationQuick(bpy.types.Operator):
 
         reportMissingTextures(self, importer)
 
+        for message in importer.warnings:
+            self.report({'WARNING'}, message)
+
         return {'FINISHED'}
 
 
@@ -878,6 +881,9 @@ class PIE_ImportOperation(bpy.types.Operator):
             return {'CANCELLED'}
 
         reportMissingTextures(self, importer)
+
+        for message in importer.warnings:
+            self.report({'WARNING'}, message)
 
         return {'FINISHED'}
 
