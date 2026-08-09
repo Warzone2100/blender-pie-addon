@@ -22,6 +22,7 @@
 
 import bpy
 import bmesh
+import os
 from .shared import getTexAnimGrp
 
 
@@ -66,7 +67,7 @@ class Exporter():
 
             nameStr = ob.name if '.pie' in ob.name else ob.name + '.pie'
 
-            pieFile = open(path + nameStr, 'w')
+            pieFile = open(os.path.join(path, nameStr), 'w')
 
             print('Exporting {pie} to {path}'.format(pie=nameStr, path=path))
 
