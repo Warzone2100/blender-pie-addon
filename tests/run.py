@@ -65,6 +65,31 @@ def loadAddon():
     return module
 
 
+def annotate(name, message):
+    """Report a failure where a build will show it."""
+    if not os.environ.get('GITHUB_ACTIONS'):
+        return
+
+    escaped = (message.replace('%', '%25')
+                      .replace('\r', '%0D')
+                      .replace('\n', '%0A'))
+    print('::error title={n}::{m}'.format(n=name, m=escaped))
+
+
+def summarise(rows):
+    """Write a table where a build will show it."""
+    path = os.environ.get('GITHUB_STEP_SUMMARY')
+
+    if not path:
+        return
+
+    with open(path, 'a') as fh:
+        fh.write('| Test | Result |\n|---|---|\n')
+
+        for name, result in rows:
+            fh.write('| {n} | {r} |\n'.format(n=name, r=result))
+
+
 def main():
     argv = sys.argv[1:]
 
@@ -97,23 +122,30 @@ def main():
 
     failed = []
     skipped = []
+    rows = []
 
     for name, test in tests:
         try:
             result = test()
         except cases.Skip as reason:
             skipped.append(name)
+            rows.append((name, 'skipped, {r}'.format(r=reason)))
             print('SKIP  {n}  {r}'.format(n=name, r=reason))
             continue
-        except Exception:                                   # noqa: BLE001
+        except Exception as err:                            # noqa: BLE001
             failed.append(name)
+            rows.append((name, 'FAILED, {e}'.format(e=err)))
+            annotate(name, str(err))
             print('FAIL  {n}'.format(n=name))
             for line in traceback.format_exc().rstrip().split('\n'):
                 print('        ' + line)
             continue
 
+        rows.append((name, result or 'ok'))
         print('ok    {n}{r}'.format(n=name,
                                     r='  ' + result if result else ''))
+
+    summarise(rows)
 
     print('-' * 66)
     print('{t} test(s), {f} failed, {s} skipped'
