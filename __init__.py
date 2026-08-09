@@ -21,6 +21,7 @@
 
 import bpy
 import bmesh
+import os
 from . import pie_export
 from . import pie_import
 from .shared import *
@@ -577,7 +578,7 @@ class PIE_ExportPanel(bpy.types.Panel):
 
 
 class PIE_ExportOptions(bpy.types.PropertyGroup):
-    rootDir: StrProp(name='Root Directory', default='')
+    rootDir: StrProp(name='Root Directory', default='', subtype='DIR_PATH')
 
 
 class PIE_ExportOperationQuick(bpy.types.Operator):
@@ -587,10 +588,17 @@ class PIE_ExportOperationQuick(bpy.types.Operator):
 
     def invoke(self, context, event):
         scene = context.scene
-        rootDir = scene.pie_export_prop.rootDir
+        rootDir = bpy.path.abspath(scene.pie_export_prop.rootDir)
 
-        if rootDir[len(rootDir) - 1] != '\\':
-            scene.pie_export_prop.rootDir += '\\'
+        if not rootDir:
+            self.report({'ERROR'}, 'Set an export directory first')
+            return {'CANCELLED'}
+
+        if not os.path.isdir(rootDir):
+            self.report(
+                {'ERROR'}, 'Not a directory: {d}'.format(d=rootDir)
+            )
+            return {'CANCELLED'}
 
         obs = []
 
