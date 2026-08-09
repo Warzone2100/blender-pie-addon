@@ -57,9 +57,11 @@ blender --background --factory-startup --python tools/pie_batch.py -- --out conv
 blender --background --factory-startup --python tools/pie_batch.py -- --check models/
 ```
 
-Both `.pie` and `.obj` are read, and `.pie` is written. `--check` reads and rewrites every model into a temporary folder and throws the result away, reporting anything wrong with what it produced. It exits non-zero if any model failed, so a build can gate on it, and `--json` writes the full report. `--factory-startup` keeps a local Blender configuration from changing the result.
+Both `.pie` and `.obj` are read, and `--format` chooses between writing `.pie` and `.obj`. `--check` reads and rewrites every model into a temporary folder and throws the result away, reporting anything wrong with what it produced. It exits non-zero if any model failed, so a build can gate on it, and `--json` writes the full report. `--factory-startup` keeps a local Blender configuration from changing the result.
 
 An `.obj` carries geometry and materials and nothing else, so connectors, events, animation and the model flags take defaults. Whether a level writes normals follows whether the file carried any, and `--normals` overrides that.
+
+Writing `.obj` builds the material file from the texture names the model declares rather than from the shader nodes, so all four maps travel, with the team mask as a comment which is read back. An animated model is written in its rest pose, since `.obj` holds world coordinates.
 
 Importing also builds a material from the model's texture maps, so a model arrives textured rather than grey. Textures are looked for in a `texpages` folder at or above the model. The preview can either use a Principled BSDF or follow the game's own lighting, and it reads the normal map through whichever branch the game will use for that level.
 
