@@ -349,7 +349,9 @@ class Exporter():
                     if ob.animation_data and ob.animation_data.action:
                         endFrame = 0
                         cName = '["{name}"]'.format(name=child.name)
-                        pName = '["{name}"]'.format(name=child.parent)
+                        pName = '["{name}"]'.format(
+                            name=child.parent.name if child.parent else ''
+                        )
                         bName = '["{name}"]'.format(name=child.parent_bone)
                         success = False
                         for fcurve in ob.animation_data.action.fcurves:
