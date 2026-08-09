@@ -471,8 +471,9 @@ def parseArgs(argv):
                         help='write to a temporary folder and discard it')
     parser.add_argument('--materials', action='store_true',
                         help='build materials, which needs the textures')
-    parser.add_argument('--texdir', default='',
-                        help='where to look for texture pages')
+    parser.add_argument('--texdir', action='append', default=[],
+                        help='a folder to look in for texture pages, '
+                             'repeat for more')
     parser.add_argument('--json', default=None,
                         help='write the full report to this file')
     parser.add_argument('-q', '--quiet', action='store_true',
@@ -513,7 +514,7 @@ def main():
         # writing .obj needs the materials, since that is where its own
         # texture names come from
         createMaterials=args.materials or args.format == 'obj',
-        texDir=args.texdir
+        texDirs=args.texdir
     )
 
     outDir = args.out

@@ -6,6 +6,11 @@ PIE_POLY_TEXANIM = 0x4000
 PIE_POLY_KNOWN = PIE_POLY_TEX | PIE_POLY_TEXANIM
 
 
+# TYPE bit saying the model is team coloured. A version 2 or 3 model sets
+# it instead of naming a TCMASK, and the game works the name out.
+PIE_TYPE_TCMASK = 0x10000
+
+
 e_PieVersion = (
     ('2', 'PIE 2', 'Legacy format.'),
     ('3', 'PIE 3', 'Stable format.'),

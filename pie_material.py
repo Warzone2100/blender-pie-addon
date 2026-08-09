@@ -63,20 +63,53 @@ def declaredMaps(material):
 
 # ------------------------------------------------------------- textures ---
 
-def findTextureDir(piePath, configured):
-    """Locate the directory holding a model's texture pages.
+def deriveTcmaskName(texture):
+    """The team mask name the game falls back to, from the texture's.
+
+    A version 2 or 3 model sets the team colour flag rather than naming a
+    mask, and the game builds the name from "page-" and the digits after
+    it (`pie_MakeTexPageTCMaskName`). The extension is always .png, and a
+    name which does not start with "page-" keeps all of itself, which is
+    reproduced here so that a preview looks for the file the game will.
+    """
+    result = texture
+
+    if texture.startswith('page-'):
+        end = 5
+
+        while end < len(texture) - 1 and texture[end].isdigit():
+            end += 1
+
+        result = texture[:end] + '_tcmask'
+
+    return result + '.png'
+
+
+def findTextureDirs(piePath, configured):
+    """Where to look for a model's texture pages, in order.
 
     A .pie names its textures without a path and the game resolves them
-    under texpages, so the directory next to the model wins over a setting
-    which may have been left over from another model set.
+    under texpages, taking an overrides folder ahead of the shipped one.
+    The configured folders come first for the same reason, then the
+    texpages folder at or above the model, then the model's own folder.
     """
+    found = []
+
+    for path in configured or ():
+        path = bpy.path.abspath(path)
+
+        if path and os.path.isdir(path) and path not in found:
+            found.append(path)
+
     directory = os.path.dirname(os.path.abspath(piePath))
 
     while True:
         candidate = os.path.join(directory, 'texpages')
 
         if os.path.isdir(candidate):
-            return candidate
+            if candidate not in found:
+                found.append(candidate)
+            break
 
         parent = os.path.dirname(directory)
 
@@ -85,31 +118,39 @@ def findTextureDir(piePath, configured):
 
         directory = parent
 
-    if configured:
-        configured = bpy.path.abspath(configured)
+    own = os.path.dirname(os.path.abspath(piePath))
 
-        if os.path.isdir(configured):
-            return configured
+    if own not in found:
+        found.append(own)
 
-    return os.path.dirname(os.path.abspath(piePath))
+    return found
 
 
-def loadTexture(name, texDir, slot, missing):
+def loadTexture(name, texDirs, slot, missing):
     """Return an image for one texture name, loading it at most once."""
-    path = os.path.join(texDir, name) if texDir else name
+    path = None
 
-    if os.path.isfile(path):
+    for directory in texDirs or ():
+        candidate = os.path.join(directory, name)
+
+        if os.path.isfile(candidate):
+            path = candidate
+            break
+
+    if path is not None:
         image = bpy.data.images.load(path, check_existing=True)
     else:
         missing.append(name)
         image = bpy.data.images.get(name)
 
         if image is None:
-            # keep the name and the path so that pointing Blender at the
+            # keep the name and a path so that pointing Blender at the
             # right folder later is enough to fix it
             image = bpy.data.images.new(name, 8, 8)
             image.source = 'FILE'
-            image.filepath = path
+            image.filepath = os.path.join(
+                texDirs[0] if texDirs else '', name
+            )
 
     if slot != 'TEXTURE':
         image.colorspace_settings.name = 'Non-Color'
@@ -457,7 +498,7 @@ BUILDERS = {
 }
 
 
-def getMaterial(maps, texDir, tangentSpace, shadingModel, teamColour,
+def getMaterial(maps, texDirs, tangentSpace, shadingModel, teamColour,
                 missing):
     """Return a material for one texture set, building it if needed.
 
@@ -475,7 +516,7 @@ def getMaterial(maps, texDir, tangentSpace, shadingModel, teamColour,
 
     for slot in SLOTS:
         if slot in maps:
-            images[slot] = loadTexture(maps[slot], texDir, slot, missing)
+            images[slot] = loadTexture(maps[slot], texDirs, slot, missing)
 
     name = os.path.splitext(maps.get('TEXTURE', 'PIE Material'))[0]
 

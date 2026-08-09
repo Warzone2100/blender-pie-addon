@@ -68,7 +68,7 @@ DESC_MAKE_MATERIALS = f'''Reads texture names out of the first material, which i
 
 DESC_IMPORT_FILEPATH = f'''File path used for importing a .pie file'''
 DESC_IMPORT_MATERIALS = f'''Builds a material from the model's texture maps so that it is not imported untextured'''
-DESC_IMPORT_TEXDIR = f'''Where to look for texture pages.\nA "texpages" folder at or above the model is used first, so this is only needed for other layouts'''
+DESC_IMPORT_TEXDIR = f'''Extra folders to look in for texture pages, searched in this order.\nA "texpages" folder at or above the model is searched after these, so a model set which has one needs nothing here'''
 DESC_IMPORT_SHADING = f'''How closely the material should follow the game's own lighting'''
 DESC_IMPORT_TEAM = f'''Team colour used to preview the TCMask.\nChanging it affects materials built afterwards'''
 DESC_EXPORT_DIRECTORY = f'''File directory used for exporting .pie files'''
@@ -110,6 +110,71 @@ def texMapTilesetPropSet(self, val):
             return
 
     self['tileset'] = val
+
+
+class PIE_TexDirProps(bpy.types.PropertyGroup):
+    path: StrProp(
+        options=set(), name='Path', description=DESC_IMPORT_TEXDIR,
+        default='', subtype='DIR_PATH'
+    )
+
+
+class PIE_TexDirList(bpy.types.UIList):
+    bl_idname = 'UI_UL_PIE_TexDir'
+
+    def draw_item(self, context, layout, data, item, icon, active_data,
+                  active_propname, index, flt_flag):
+        if self.layout_type in {'DEFAULT', 'COMPACT'}:
+            layout.prop(item, 'path', text='', emboss=False,
+                        icon_value=icon)
+
+
+class PIE_TexDirOperationAdd(bpy.types.Operator):
+    bl_idname = 'pie.tex_dir_add'
+    bl_label = 'Add texture directory'
+    bl_description = 'Adds a folder to look in for texture pages'
+
+    def execute(self, context):
+        field = context.scene.pie_import_prop
+        field.texDirs.add()
+        field.texDirs_index = len(field.texDirs) - 1
+
+        return {'FINISHED'}
+
+
+class PIE_TexDirOperationRemove(bpy.types.Operator):
+    bl_idname = 'pie.tex_dir_remove'
+    bl_label = 'Remove texture directory'
+    bl_description = 'Removes the selected folder'
+
+    def execute(self, context):
+        field = context.scene.pie_import_prop
+        field.texDirs.remove(field.texDirs_index)
+
+        if field.texDirs_index == len(field.texDirs):
+            field.texDirs_index -= 1
+
+        return {'FINISHED'}
+
+
+class PIE_TexDirOperationMove(bpy.types.Operator):
+    bl_idname = 'pie.tex_dir_move'
+    bl_label = 'Move texture directory'
+    bl_description = 'Moves the selected folder, which changes the order '\
+                     'the folders are searched in'
+
+    shift: IntProp(name='shift', default=0)
+
+    def execute(self, context):
+        field = context.scene.pie_import_prop
+        index = field.texDirs_index
+        shifted = index + self.shift
+
+        if 0 <= shifted < len(field.texDirs):
+            field.texDirs.move(index, shifted)
+            field.texDirs_index = shifted
+
+        return {'FINISHED'}
 
 
 class PIE_TexMapProps(bpy.types.PropertyGroup):
@@ -790,7 +855,8 @@ def reportMissingTextures(operator, importer):
     operator.report(
         {'WARNING'},
         'Texture(s) not found in {d}: {n}'.format(
-            d=importer.texDir, n=', '.join(sorted(set(importer.missing)))
+            d=', '.join(importer.texDirs),
+            n=', '.join(sorted(set(importer.missing)))
         )
     )
 
@@ -817,7 +883,26 @@ class PIE_ImportPanel(bpy.types.Panel):
 
         if field.createMaterials:
             box = layout.box()
-            box.prop(field, 'texDir')
+            box.label(text='Texture Directories')
+            row = box.row()
+            col = row.column()
+            col.template_list(
+                'UI_UL_PIE_TexDir', 'texDirs', field, 'texDirs',
+                field, 'texDirs_index', rows=2
+            )
+            col = row.column(align=True)
+            col.operator('pie.tex_dir_add', icon='ADD', text='')
+
+            if len(field.texDirs):
+                col.operator('pie.tex_dir_remove', icon='REMOVE', text='')
+
+            if len(field.texDirs) > 1:
+                col.separator()
+                col.operator('pie.tex_dir_move',
+                             icon='TRIA_UP', text='').shift = -1
+                col.operator('pie.tex_dir_move',
+                             icon='TRIA_DOWN', text='').shift = 1
+
             box.prop(field, 'shadingModel')
             box.prop(field, 'teamColour')
 
@@ -835,10 +920,8 @@ class PIE_ImportOptions(bpy.types.PropertyGroup):
         options=set(), name='Create Materials',
         description=DESC_IMPORT_MATERIALS, default=True
     )
-    texDir: StrProp(
-        options=set(), name='Texture Directory',
-        description=DESC_IMPORT_TEXDIR, default='', subtype='DIR_PATH'
-    )
+    texDirs: ColProp(type=PIE_TexDirProps)
+    texDirs_index: IntProp(default=-1)
     shadingModel: EnumProp(
         options=set(), name='Shading', description=DESC_IMPORT_SHADING,
         items=e_ShadingModel, default='PRINCIPLED'
@@ -929,6 +1012,11 @@ class PIE_ImportOperation(bpy.types.Operator):
 
 
 classes = (
+    PIE_TexDirProps,
+    PIE_TexDirList,
+    PIE_TexDirOperationAdd,
+    PIE_TexDirOperationRemove,
+    PIE_TexDirOperationMove,
     PIE_MakeModelOperation,
     PIE_ExportOperation,
     PIE_ExportOperationQuick,

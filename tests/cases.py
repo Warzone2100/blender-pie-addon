@@ -686,6 +686,61 @@ def test_unexpected_failure_is_reported():
     return 'converted into a reported error'
 
 
+def test_tcmask_name_derived_from_the_texture():
+    """A version 2 or 3 model sets the team colour flag and leaves the
+    game to work the mask name out, which 226 of the base game's models
+    do, so a preview without it shows no team colour at all."""
+    derive = ADDON.pie_material.deriveTcmaskName
+
+    for texture, expected in (
+        ('page-16-droid-drives.png', 'page-16_tcmask.png'),
+        ('page-110-lab-hq_nex.png', 'page-110_tcmask.png'),
+        # the game leaves a name it does not recognise alone and still
+        # appends the extension, so a preview looks for the same file
+        ('helirotor.png', 'helirotor.png.png'),
+    ):
+        check(derive(texture) == expected,
+              '{t} gave {g}, expected {e}'.format(
+                  t=texture, g=derive(texture), e=expected))
+
+    return '3 names'
+
+
+def test_texture_directories_searched_in_order():
+    """The game takes an overrides folder ahead of the shipped one, so the
+    order the folders are given in has to be the order they are tried."""
+    first = os.path.join(outDir(), 'first')
+    second = os.path.join(outDir(), 'second')
+    os.makedirs(first, exist_ok=True)
+    os.makedirs(second, exist_ok=True)
+
+    for directory in (first, second):
+        with open(os.path.join(directory, 'shared.png'), 'wb') as fh:
+            fh.write(b'')
+
+    with open(os.path.join(second, 'only-in-second.png'), 'wb') as fh:
+        fh.write(b'')
+
+    model = writeFile('searched.pie', MINIMAL)
+    dirs = ADDON.pie_material.findTextureDirs(model, [first, second])
+
+    check(dirs[0] == first and dirs[1] == second,
+          'the configured folders came back as ' + str(dirs[:2]))
+    check(dirs[-1] == outDir(),
+          "the model's own folder is not searched last")
+
+    missing = []
+    ADDON.pie_material.loadTexture('shared.png', dirs, 'TEXTURE', missing)
+    ADDON.pie_material.loadTexture('only-in-second.png', dirs, 'TEXTURE',
+                                   missing)
+    ADDON.pie_material.loadTexture('nowhere.png', dirs, 'TEXTURE', missing)
+
+    check(missing == ['nowhere.png'],
+          'the wrong textures were reported missing: ' + str(missing))
+
+    return '{n} folder(s) searched'.format(n=len(dirs))
+
+
 # ---------------------------------------------------------------- packaging ---
 
 def test_extension_manifest_is_valid():
