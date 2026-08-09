@@ -500,8 +500,8 @@ class Exporter():
                             for face in shBm.faces:
                                 pieFile.write('\n\t0 3 {v1} {v2} {v3}'.format(
                                     v1=face.verts[0].index,
-                                    v2=face.verts[1].index,
-                                    v3=face.verts[2].index,)
+                                    v2=face.verts[2].index,
+                                    v3=face.verts[1].index,)
                                 )
 
                         shBm.free()
