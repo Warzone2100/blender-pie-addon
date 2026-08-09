@@ -25,6 +25,7 @@ import bmesh
 import math
 import os
 import re
+from . import pie_material
 from .shared import getTexAnimGrp, PIE_POLY_TEX, PIE_POLY_TEXANIM
 
 
@@ -160,6 +161,66 @@ class Exporter():
         self.log('WARNING: ' + message)
         self.warnings.append(message)
 
+    def pie_texMaps(self, ob, version, nameStr):
+        """The model's texture maps, whichever fields are holding them.
+
+        Version 2 and 3 keep them in their own properties and version 4 in
+        the list, so a model whose version has been changed has them in
+        the other place. The fields which suit the version win and the
+        others are the fallback, so changing version carries them over
+        instead of writing a model the game will not load.
+        """
+        obProp = ob.pie_object_prop
+
+        legacy = [(slot, '0', name) for slot, name in (
+            ('TEXTURE', obProp.texture),
+            ('TCMASK', obProp.tcmaskTexture),
+            ('NORMALMAP', obProp.normal),
+            ('SPECULARMAP', obProp.specular),
+        ) if name]
+
+        listed = [(txm.slot, txm.tileset, txm.name)
+                  for txm in ob.pie_tex_maps if txm.name]
+
+        if version in ['2', '3']:
+            maps = legacy or listed
+            dropped = sorted({m[1] for m in maps if m[1] != '0'})
+
+            if dropped:
+                self.warn(
+                    '{pie}: texture maps for tileset {t} are left out, '
+                    'since only version 4 can hold them'
+                    .format(pie=nameStr, t=', '.join(dropped))
+                )
+
+            return [m for m in maps if m[1] == '0']
+
+        maps = listed or legacy
+
+        # A model flagged team coloured without naming a mask leaves the
+        # game to work the name out. Version 4 models do that too, so the
+        # name is only written when the maps came from the older fields,
+        # which means the version has been changed and this is the point
+        # of writing them out in the newer form.
+        upgrading = bool(legacy) and not listed
+
+        if (upgrading and obProp.tcMask
+                and not any(m[0] == 'TCMASK' for m in maps)):
+            texture = next((m[2] for m in maps if m[0] == 'TEXTURE'), '')
+
+            if texture.startswith('page-'):
+                derived = pie_material.deriveTcmaskName(texture)
+                index = next((ii + 1 for ii, m in enumerate(maps)
+                              if m[0] == 'TEXTURE'), len(maps))
+                maps.insert(index, ('TCMASK', '0', derived))
+                self.note(
+                    '{pie}: named the team mask {d}, which is what the game '
+                    'works out from the texture'
+                    .format(pie=nameStr, d=derived)
+                )
+
+        return maps
+
     def pie_buildNormals(self, child, bm, depsgraph, nameStr, lvl):
         """Build the NORMALS block for one triangulated level mesh.
 
@@ -231,31 +292,28 @@ class Exporter():
                 '\nINTERPOLATE {num}'.format(num=int(obProp.animInterpolate))
             )
 
-            if version in ['2', '3']:
-                for slot, name in (('TEXTURE', obProp.texture),
-                                   ('TCMASK', obProp.tcmaskTexture),
-                                   ('NORMALMAP', obProp.normal),
-                                   ('SPECULARMAP', obProp.specular)):
-                    if not name:
-                        continue
+            texMaps = self.pie_texMaps(ob, version, nameStr)
 
-                    self.checkTextureName(nameStr, slot, name)
+            for slot, tileset, name in texMaps:
+                self.checkTextureName(nameStr, slot, name)
 
+                if version in ['2', '3']:
                     if slot == 'TEXTURE':
                         pieFile.write('\nTEXTURE 0 {str} 0 0'.format(str=name))
                     else:
                         pieFile.write(
                             '\n{slot} 0 {str}'.format(slot=slot, str=name)
                         )
-            else:
-                for txm in ob.pie_tex_maps:
-                    if txm.name:
-                        self.checkTextureName(nameStr, txm.slot, txm.name)
-                        pieFile.write(
-                            '\n{} {} {}'.format(
-                                txm.slot, txm.tileset, txm.name
-                            )
-                        )
+                else:
+                    pieFile.write(
+                        '\n{} {} {}'.format(slot, tileset, name)
+                    )
+
+            if not any(slot == 'TEXTURE' for slot, _, _ in texMaps):
+                self.warn(
+                    '{pie} names no texture, and the game will not load a '
+                    'model without one'.format(pie=nameStr)
+                )
 
             if obProp.event1:
                 pieFile.write(
