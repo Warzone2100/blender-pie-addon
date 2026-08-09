@@ -44,6 +44,8 @@ The scripts in this addon currently support importing and exporting the followin
 
 *1. There may be some cases Blender will not interpret rotation keys in the same manner as the game.
 
+Importing also builds a material from the model's texture maps, so a model arrives textured rather than grey. Textures are looked for in a `texpages` folder at or above the model. The preview can either use a Principled BSDF or follow the game's own lighting, and it reads the normal map through whichever branch the game will use for that level.
+
 ## Usage
 
 This addon adds the following panels to the Scene tab of the properties editor:
