@@ -19,7 +19,7 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-"""Convert or check .pie models without opening Blender.
+"""Convert or check models without opening Blender.
 
     blender --background --factory-startup --python tools/pie_batch.py -- \\
         --out converted models/
@@ -27,9 +27,14 @@
     blender --background --factory-startup --python tools/pie_batch.py -- \\
         --check models/
 
-Convert reads each model and writes it out again under --out, keeping the
-folder layout of the input. Check does the same into a temporary folder and
-throws the result away, which is what a build should run.
+Reads .pie and .obj, and writes .pie. Convert writes each model under --out,
+keeping the folder layout of the input. Check does the same into a temporary
+folder and throws the result away, which is what a build should run.
+
+An .obj has geometry and materials and nothing else, so a model built from
+one gets defaults for everything the format cannot describe: no connectors,
+no events, and the model flags left as they come. Levels follow the order of
+the objects in the file.
 
 Either way every written model is inspected and the exit status is 1 if any
 file failed or any check did.
@@ -142,8 +147,11 @@ def inspect(path):
 
 # ----------------------------------------------------------------- files ---
 
+READABLE = ('.pie', '.obj')
+
+
 def collect(paths):
-    """Every .pie under the given files and folders, with its input root."""
+    """Every readable model under the given files and folders."""
     found = []
 
     for path in paths:
@@ -157,13 +165,36 @@ def collect(paths):
             dirnames[:] = [d for d in dirnames if d != '.git']
 
             for name in sorted(names):
-                if name.lower().endswith('.pie'):
+                if name.lower().endswith(READABLE):
                     found.append((path, os.path.join(dirpath, name)))
 
     return sorted(set(found), key=lambda pair: pair[1])
 
 
-def convert(addon, root, source, outDir, options, quiet):
+def readObj(addon, source, args):
+    """Import an .obj and give the meshes the structure a .pie needs."""
+    bpy.ops.wm.obj_import(filepath=source, forward_axis=args.forward,
+                          up_axis=args.up, global_scale=args.scale)
+
+    meshObs = sorted(
+        (ob for ob in bpy.context.selected_objects if ob.type == 'MESH'),
+        key=addon.pie_export.naturalNameKey
+    )
+
+    if not meshObs:
+        raise ValueError('no meshes in the file')
+
+    name = os.path.splitext(os.path.basename(source))[0]
+    root = addon.pie_model.makePieModel(bpy.context, name, meshObs)
+
+    if args.normals != 'auto':
+        for ob in meshObs:
+            ob.pie_object_prop.exportNormals = args.normals == 'always'
+
+    return root
+
+
+def convert(addon, root, source, outDir, options, args):
     """Read one model and write it out again. Returns a result dict."""
     relative = os.path.relpath(os.path.dirname(source), root)
     destDir = os.path.normpath(os.path.join(outDir, relative))
@@ -182,12 +213,14 @@ def convert(addon, root, source, outDir, options, quiet):
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
     try:
-        addon.importer.pie_import(bpy.context.scene, source, options)
+        if source.lower().endswith('.obj'):
+            readObj(addon, source, args)
+        else:
+            addon.importer.pie_import(bpy.context.scene, source, options)
+            result['missingTextures'] = sorted(set(addon.importer.missing))
     except (OSError, ValueError, RuntimeError) as err:
         result['errors'].append('import: %s' % err)
         return result
-
-    result['missingTextures'] = sorted(set(addon.importer.missing))
 
     roots = [ob for ob in bpy.data.objects
              if ob.pie_object_prop.pieType == 'ROOT']
@@ -204,7 +237,9 @@ def convert(addon, root, source, outDir, options, quiet):
 
     result['warnings'] = list(addon.exporter.warnings)
 
-    written = os.path.join(destDir, os.path.basename(source))
+    written = os.path.join(
+        destDir, os.path.splitext(os.path.basename(source))[0] + '.pie'
+    )
     result['output'] = written
 
     if not os.path.isfile(written):
@@ -215,7 +250,7 @@ def convert(addon, root, source, outDir, options, quiet):
     result['errors'] += errors
     result['notes'] += notes
 
-    if not quiet:
+    if not args.quiet:
         print('%s -> %s%s' % (source, written,
                               '  FAILED' if result['errors'] else ''))
 
@@ -230,7 +265,7 @@ def parseArgs(argv):
         description='Convert or check .pie models without opening Blender'
     )
     parser.add_argument('paths', nargs='+',
-                        help='.pie files or folders to read')
+                        help='.pie or .obj files, or folders to read')
     parser.add_argument('--out', default=None,
                         help='where to write, required unless --check')
     parser.add_argument('--check', action='store_true',
@@ -243,6 +278,16 @@ def parseArgs(argv):
                         help='write the full report to this file')
     parser.add_argument('-q', '--quiet', action='store_true',
                         help='only print the summary')
+    parser.add_argument('--normals', default='auto',
+                        choices=('auto', 'always', 'never'),
+                        help='write normals for a model read from .obj. '
+                             'auto follows whether the file had any')
+    parser.add_argument('--scale', type=float, default=1.0,
+                        help='scale applied while reading .obj')
+    parser.add_argument('--forward', default='NEGATIVE_Z',
+                        help='forward axis of the .obj files')
+    parser.add_argument('--up', default='Y',
+                        help='up axis of the .obj files')
     return parser.parse_args(argv)
 
 
@@ -280,7 +325,7 @@ def main():
     try:
         for root, source in files:
             results.append(
-                convert(addon, root, source, outDir, options, args.quiet)
+                convert(addon, root, source, outDir, options, args)
             )
     finally:
         if temporary:
