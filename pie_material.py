@@ -26,10 +26,21 @@ The game's own values, for reference:
 - sun direction (225, -600, 450), used as -normalize(sun)
 - emissive 0, ambient 0.5, diffuse 1, specular 1
 - specular shininess 0.33
+- a model with a specular map takes the diffuse term, one without does not
+  and doubles its ambient instead
 """
 
 import bpy
 import os
+
+# The sun direction the game ships, pointing towards the light, with the
+# same axis swap the geometry uses.
+WZ_SUN = (-0.28735, -0.57470, 0.76627)
+
+WZ_AMBIENT = 0.5
+WZ_DIFFUSE = 1.0
+WZ_SPECULAR = 1.0
+WZ_SHININESS = 0.33
 
 # Slot order is the order the game samples them in
 SLOTS = ('TEXTURE', 'TCMASK', 'NORMALMAP', 'SPECULARMAP')
@@ -267,13 +278,180 @@ def buildPrincipled(tree, images, tangentSpace, teamColour):
             tree.links.new(level, separate.outputs[0])
 
 
-def getMaterial(maps, texDir, tangentSpace, teamColour, missing):
+def buildWzShader(tree, images, tangentSpace, teamColour):
+    """Reproduce the game's own lighting for one model, as emission.
+
+    Driving an emission shader keeps the result independent of the lights
+    in the Blender scene, which is the point: it shows what the game will
+    show rather than what this scene would.
+    """
+    output = tree.nodes.new('ShaderNodeOutputMaterial')
+    output.location = (1500, 0)
+
+    hasSpecular = 'SPECULARMAP' in images
+
+    if 'TEXTURE' in images:
+        base = imageNode(tree, images['TEXTURE'], -900, 300)
+        diffuseMap = base.outputs['Color']
+        alpha = base.outputs['Alpha']
+    else:
+        grey = tree.nodes.new('ShaderNodeRGB')
+        grey.location = (-900, 300)
+        grey.outputs[0].default_value = (0.8, 0.8, 0.8, 1.0)
+        diffuseMap = grey.outputs[0]
+        alpha = None
+
+    if 'NORMALMAP' in images:
+        normal = buildNormal(tree, images['NORMALMAP'], tangentSpace,
+                             -900, -500)
+    else:
+        geometry = tree.nodes.new('ShaderNodeNewGeometry')
+        geometry.location = (-900, -500)
+        normal = geometry.outputs['Normal']
+
+    sun = tree.nodes.new('ShaderNodeCombineXYZ')
+    sun.location = (100, -700)
+
+    for ii in range(3):
+        sun.inputs[ii].default_value = WZ_SUN[ii]
+
+    sun.label = 'Sun direction'
+
+    lambertDot = vectorMathNode(tree, 'DOT_PRODUCT', 300, -500)
+    tree.links.new(lambertDot.inputs[0], normal)
+    tree.links.new(lambertDot.inputs[1], sun.outputs['Vector'])
+
+    lambert = mathNode(tree, 'MAXIMUM', 480, -500, None, 0.0)
+    tree.links.new(lambert.inputs[0], lambertDot.outputs['Value'])
+
+    # ambient, doubled for a model the game treats as classic
+    ambient = vectorMathNode(tree, 'SCALE', 700, 300)
+    tree.links.new(ambient.inputs[0], diffuseMap)
+    ambient.inputs['Scale'].default_value = (
+        WZ_AMBIENT if hasSpecular else WZ_AMBIENT * 2.0
+    )
+
+    light = ambient.outputs['Vector']
+
+    if hasSpecular:
+        diffuse = vectorMathNode(tree, 'SCALE', 700, 100)
+        tree.links.new(diffuse.inputs[0], diffuseMap)
+        tree.links.new(diffuse.inputs['Scale'], lambert.outputs['Value'])
+
+        addDiffuse = vectorMathNode(tree, 'ADD', 900, 200)
+        tree.links.new(addDiffuse.inputs[0], light)
+        tree.links.new(addDiffuse.inputs[1], diffuse.outputs['Vector'])
+        light = addDiffuse.outputs['Vector']
+
+        specular = buildSpecular(tree, images['SPECULARMAP'], normal,
+                                 sun.outputs['Vector'], lambert)
+
+        addSpecular = vectorMathNode(tree, 'ADD', 1100, 100)
+        tree.links.new(addSpecular.inputs[0], light)
+        tree.links.new(addSpecular.inputs[1], specular)
+        light = addSpecular.outputs['Vector']
+
+    if 'TCMASK' in images:
+        tint = buildTeamMask(tree, images['TCMASK'], teamColour, -900, -100)
+        addTint = vectorMathNode(tree, 'ADD', 1200, 300)
+        tree.links.new(addTint.inputs[0], light)
+        tree.links.new(addTint.inputs[1], tint)
+        light = addTint.outputs['Vector']
+
+    emission = tree.nodes.new('ShaderNodeEmission')
+    emission.location = (1300, 0)
+    tree.links.new(emission.inputs['Color'], light)
+
+    surface = emission.outputs['Emission']
+
+    if alpha is not None:
+        transparent = tree.nodes.new('ShaderNodeBsdfTransparent')
+        transparent.location = (1300, -200)
+
+        mix = tree.nodes.new('ShaderNodeMixShader')
+        mix.location = (1400, 0)
+        tree.links.new(mix.inputs[0], alpha)
+        tree.links.new(mix.inputs[1], transparent.outputs['BSDF'])
+        tree.links.new(mix.inputs[2], surface)
+        surface = mix.outputs['Shader']
+
+    tree.links.new(output.inputs['Surface'], surface)
+
+
+def buildSpecular(tree, image, normal, sunSocket, lambert):
+    """Gaussian specular term, following the game's shader."""
+    view = tree.nodes.new('ShaderNodeNewGeometry')
+    view.location = (100, -900)
+
+    half = vectorMathNode(tree, 'ADD', 300, -900)
+    tree.links.new(half.inputs[0], sunSocket)
+    tree.links.new(half.inputs[1], view.outputs['Incoming'])
+
+    halfNorm = vectorMathNode(tree, 'NORMALIZE', 480, -900)
+    tree.links.new(halfNorm.inputs[0], half.outputs['Vector'])
+
+    halfDot = vectorMathNode(tree, 'DOT_PRODUCT', 660, -900)
+    tree.links.new(halfDot.inputs[0], halfNorm.outputs['Vector'])
+    tree.links.new(halfDot.inputs[1], normal)
+
+    angle = mathNode(tree, 'ARCCOSINE', 840, -900)
+    tree.links.new(angle.inputs[0], halfDot.outputs['Value'])
+
+    exponent = mathNode(tree, 'DIVIDE', 1000, -900, None, WZ_SHININESS)
+    tree.links.new(exponent.inputs[0], angle.outputs['Value'])
+
+    squared = mathNode(tree, 'MULTIPLY', 1160, -900)
+    tree.links.new(squared.inputs[0], exponent.outputs['Value'])
+    tree.links.new(squared.inputs[1], exponent.outputs['Value'])
+
+    negated = mathNode(tree, 'MULTIPLY', 1320, -900, None, -1.0)
+    tree.links.new(negated.inputs[0], squared.outputs['Value'])
+
+    gaussian = mathNode(tree, 'EXPONENT', 1480, -900)
+    tree.links.new(gaussian.inputs[0], negated.outputs['Value'])
+
+    lit = mathNode(tree, 'MULTIPLY', 1640, -900)
+    tree.links.new(lit.inputs[0], gaussian.outputs['Value'])
+    tree.links.new(lit.inputs[1], lambert.outputs['Value'])
+
+    specMap = imageNode(tree, image, 840, -1300)
+    separate = separateColorNode(tree, 1160, -1300)
+    tree.links.new(separate.inputs[0], specMap.outputs['Color'])
+
+    strength = mathNode(tree, 'MULTIPLY', 1480, -1300, None, WZ_SPECULAR)
+    tree.links.new(strength.inputs[0], separate.outputs[0])
+
+    total = mathNode(tree, 'MULTIPLY', 1640, -1300)
+    tree.links.new(total.inputs[0], lit.outputs['Value'])
+    tree.links.new(total.inputs[1], strength.outputs['Value'])
+
+    white = tree.nodes.new('ShaderNodeCombineXYZ')
+    white.location = (1800, -1300)
+
+    for ii in range(3):
+        white.inputs[ii].default_value = 1.0
+
+    scaled = vectorMathNode(tree, 'SCALE', 1800, -900)
+    tree.links.new(scaled.inputs[0], white.outputs['Vector'])
+    tree.links.new(scaled.inputs['Scale'], total.outputs['Value'])
+
+    return scaled.outputs['Vector']
+
+
+BUILDERS = {
+    'PRINCIPLED': buildPrincipled,
+    'WZ': buildWzShader,
+}
+
+
+def getMaterial(maps, texDir, tangentSpace, shadingModel, teamColour,
+                missing):
     """Return a material for one texture set, building it if needed.
 
     Materials are shared between every level and every model which uses
     the same maps on the same shading path.
     """
-    key = '|'.join(['1' if tangentSpace else '0']
+    key = '|'.join([shadingModel, '1' if tangentSpace else '0']
                    + [maps.get(slot, '') for slot in SLOTS])
 
     for material in bpy.data.materials:
@@ -296,7 +474,8 @@ def getMaterial(maps, texDir, tangentSpace, teamColour, missing):
     material.use_nodes = True
     material.node_tree.nodes.clear()
 
-    buildPrincipled(material.node_tree, images, tangentSpace, teamColour)
+    BUILDERS[shadingModel](material.node_tree, images, tangentSpace,
+                           teamColour)
 
     if hasattr(material, 'blend_method'):
         material.blend_method = 'HASHED'

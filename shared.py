@@ -32,6 +32,17 @@ e_ObjectPieShadowType = (
     #     )),
 )
 
+e_ShadingModel = (
+    ('PRINCIPLED', 'Principled', (
+        'Wire the texture maps into a Principled BSDF. Lit by the Blender '
+        'scene, so it is indicative rather than a match for the game'
+        )),
+    ('WZ', 'Warzone 2100', (
+        'Reproduce the game\'s own lighting, using its default sun and light '
+        'levels. Ignores the lights in the Blender scene'
+        )),
+)
+
 e_TexMapSlot = (
     ('TEXTURE', 'Base', 'Determines the basic color for the model. This texture should always be defined for textured models'),
     ('TCMASK', 'Team', 'Determines the team color mask for the model'),

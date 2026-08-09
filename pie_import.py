@@ -196,7 +196,8 @@ class Importer():
             return
 
         material = pie_material.getMaterial(
-            maps, self.texDir, tangentSpace, self.teamColour, self.missing
+            maps, self.texDir, tangentSpace, self.shadingModel,
+            self.teamColour, self.missing
         )
 
         meshOb.data.materials.append(material)
@@ -552,6 +553,7 @@ class Importer():
 
         options = scene.pie_import_prop
         self.createMaterials = options.createMaterials
+        self.shadingModel = options.shadingModel
         self.teamColour = tuple(options.teamColour)
         self.texDir = pie_material.findTextureDir(piePath, options.texDir)
 

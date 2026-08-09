@@ -63,6 +63,7 @@ DESC_LEV_EXPNORNMAL = f'''Writes a NORMALS block holding the mesh's split normal
 DESC_IMPORT_FILEPATH = f'''File path used for importing a .pie file'''
 DESC_IMPORT_MATERIALS = f'''Builds a material from the model's texture maps so that it is not imported untextured'''
 DESC_IMPORT_TEXDIR = f'''Where to look for texture pages.\nA "texpages" folder at or above the model is used first, so this is only needed for other layouts'''
+DESC_IMPORT_SHADING = f'''How closely the material should follow the game's own lighting'''
 DESC_IMPORT_TEAM = f'''Team colour used to preview the TCMask.\nChanging it affects materials built afterwards'''
 DESC_EXPORT_DIRECTORY = f'''File directory used for exporting .pie files'''
 
@@ -721,11 +722,14 @@ class PIE_ImportPanel(bpy.types.Panel):
         if field.createMaterials:
             box = layout.box()
             box.prop(field, 'texDir')
+            box.prop(field, 'shadingModel')
             box.prop(field, 'teamColour')
-            box.label(
-                icon='INFO',
-                text='Preview only: the game does not use Principled'
-            )
+
+            if field.shadingModel == 'PRINCIPLED':
+                box.label(
+                    icon='INFO',
+                    text='Preview only: the game does not use Principled'
+                )
 
 
 class PIE_ImportOptions(bpy.types.PropertyGroup):
@@ -738,6 +742,10 @@ class PIE_ImportOptions(bpy.types.PropertyGroup):
     texDir: StrProp(
         options=set(), name='Texture Directory',
         description=DESC_IMPORT_TEXDIR, default='', subtype='DIR_PATH'
+    )
+    shadingModel: EnumProp(
+        options=set(), name='Shading', description=DESC_IMPORT_SHADING,
+        items=e_ShadingModel, default='PRINCIPLED'
     )
     teamColour: FloatVectorProp(
         options=set(), name='Team Colour', description=DESC_IMPORT_TEAM,
