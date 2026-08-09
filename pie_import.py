@@ -309,6 +309,10 @@ class Importer():
 
             bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
 
+            # * NORMALS * #
+
+            self.pie_loadNormals(mesh, level)
+
             # * SHADOW POINTS/POLYGONS * #
 
             if level['SHADOWPOINTS'] and level['SHADOWPOLYGONS']:
@@ -408,6 +412,44 @@ class Importer():
 
             bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
 
+
+    def pie_loadNormals(self, mesh, level):
+        """Apply a level's NORMALS block as Blender custom split normals.
+
+        The block holds one normal per polygon corner, so it carries the
+        artist's smoothing exactly. Corners are matched by vertex index
+        rather than by position in the loop, because the winding was
+        reversed when the polygon was built.
+        """
+        normals = level['NORMALS']
+
+        if not normals or len(normals) != len(mesh.polygons):
+            return
+
+        loopNormals = [(0.0, 0.0, 1.0)] * len(mesh.loops)
+
+        for ii, poly in enumerate(mesh.polygons):
+            row = normals[ii]
+            pieVerts = level['POLYGONS'][ii][2:5]
+            byVert = {}
+
+            for corner in range(3):
+                n = row[corner * 3:corner * 3 + 3]
+                # same axis swap as the points
+                byVert[pieVerts[corner]] = (n[0], n[2], n[1])
+
+            for li in poly.loop_indices:
+                loopNormals[li] = byVert.get(
+                    mesh.loops[li].vertex_index, tuple(poly.normal)
+                )
+
+        for poly in mesh.polygons:
+            poly.use_smooth = True
+
+        if hasattr(mesh, 'use_auto_smooth'):    # Blender before 4.1
+            mesh.use_auto_smooth = True
+
+        mesh.normals_split_custom_set(loopNormals)
 
     def pie_loadTexMaps(self, pieParse, pieObject):
 
