@@ -1,0 +1,33 @@
+schema_version = "1.0.0"
+
+id = "pie_addon"
+name = "Warzone 2100 PIE format"
+tagline = "Import and export models in the .pie format"
+version = "1.2.0"
+type = "add-on"
+
+maintainer = "John Wharton"
+license = ["SPDX:GPL-2.0-or-later"]
+website = "https://github.com/Warzone2100/blender-pie-addon"
+
+# Extensions arrived in 4.2. The bl_info in __init__.py still carries the
+# older minimum, so the same folder installs as a legacy add-on before that,
+# and Blender ignores bl_info when it loads this as an extension. Keep the
+# version above in step with the one there.
+blender_version_min = "4.2.0"
+
+tags = ["Import-Export"]
+
+[permissions]
+files = "Read and write .pie models and read texture pages"
+
+[build]
+# The guide and its images are most of the repository and are read on the
+# website rather than from an install
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/.git/",
+  "/.gitignore",
+  "/docs/",
+  "/TODO.txt",
+]

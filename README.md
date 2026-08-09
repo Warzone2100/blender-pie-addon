@@ -21,6 +21,12 @@ Created by *John Wharton*
         * *(If the addon does not appear as a choice in Blender's preferences click the `Refresh` button or restart the application.)*
 3. Activate the addon in Blender's preferences by toggling the checkbox for the `pie_addon` entry in the Add-ons tab.
 
+On Blender 4.2 and later the same folder can also be installed as an extension, using `Edit -> Preferences -> Get Extensions -> Install from Disk`. Building the package needs Blender itself:
+
+```
+blender --command extension build
+```
+
 ## Features
 
 The scripts in this addon currently support importing and exporting the following information:
