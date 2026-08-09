@@ -50,6 +50,10 @@ The scripts in this addon currently support importing and exporting the followin
 
 *1. There may be some cases Blender will not interpret rotation keys in the same manner as the game.
 
+### Taking connectors from another model
+
+`Import connectors from a .pie` on a root object reads another model and puts its connectors on the matching levels of this one. What a connector means comes from its position in the list, so they arrive in the order the file holds them, and a level which already has some is left alone unless replacing is asked for.
+
 ### Starting a model from other meshes
 
 `Make PIE model from selected meshes` in the PIE Object panel builds the root object and the levels around meshes which are not part of a model yet. Object transforms are baked into the mesh, because a level's placement in the file is its geometry, and texture names are read out of the material where there is one.

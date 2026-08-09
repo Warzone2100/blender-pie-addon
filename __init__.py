@@ -66,6 +66,9 @@ DESC_MAKE_NAME = f'''Name for the new model, which is also the exported file nam
 DESC_MAKE_TRANSFORMS = f'''Bakes each object's transform into its mesh.\nA level's placement in the file is its geometry, so a transform which is left on the object is not exported'''
 DESC_MAKE_MATERIALS = f'''Reads texture names out of the first material, which is how a model brought in from another format keeps its maps'''
 
+DESC_CONN_FILEPATH = f'''The .pie file to take connectors from'''
+DESC_CONN_REPLACE = f'''Replaces the connectors a level already has.\nWithout this a level which already has some is left alone, since the order they are in is what gives each one its meaning'''
+
 DESC_IMPORT_FILEPATH = f'''File path used for importing a .pie file'''
 DESC_IMPORT_MATERIALS = f'''Builds a material from the model's texture maps so that it is not imported untextured'''
 DESC_IMPORT_TEXDIR = f'''Extra folders to look in for texture pages, searched in this order.\nA "texpages" folder at or above the model is searched after these, so a model set which has one needs nothing here'''
@@ -549,6 +552,7 @@ class PIE_ObjectPanel(bpy.types.Panel):
             layout.operator('pie.make_model')
 
         if field.pieType == 'ROOT':
+            layout.operator('pie.import_connectors')
             layout.prop(field, 'pieVersion', text='PIE Version')
             layout.prop(field, 'event1', text='Event 1')
             layout.prop(field, 'event2', text='Event 2')
@@ -649,6 +653,97 @@ class PIE_MakeModelOperation(bpy.types.Operator):
         )
 
         return {'FINISHED'}
+
+
+class PIE_ImportConnectorsOperation(bpy.types.Operator):
+    """Take the connectors of another .pie into this model"""
+    bl_idname = 'pie.import_connectors'
+    bl_label = 'Import connectors from a .pie'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    filename_ext = '.pie'
+    filter_glob: StrProp(default='*.pie', options={'HIDDEN'})
+    filepath: StrProp(
+        name='File Path', description=DESC_CONN_FILEPATH, maxlen=1023,
+        default='', subtype='FILE_PATH'
+    )
+    replace: BoolProp(
+        name='Replace Existing', description=DESC_CONN_REPLACE, default=True
+    )
+
+    @classmethod
+    def poll(cls, context):
+        return (context.object is not None
+                and findPieRootObject(context.object) is not None)
+
+    def execute(self, context):
+        root = findPieRootObject(context.object)
+
+        if root is None:
+            self.report({'ERROR'}, 'Select an object in a PIE model first')
+            return {'CANCELLED'}
+
+        try:
+            source = importer.pie_parse(self.filepath)
+        except Exception as err:                            # noqa: BLE001
+            traceback.print_exc()
+            self.report({'ERROR'}, describeError('read', err))
+            return {'CANCELLED'}
+
+        levels = getLevelObjects(root)
+        sourceLevels = source['LEVELS']
+        added = 0
+        kept = 0
+        beyond = 0
+
+        for index, level in enumerate(sourceLevels):
+            if not level['CONNECTORS']:
+                continue
+
+            if index >= len(levels):
+                # a level this model does not have, so there is nowhere
+                # for its connectors to go
+                beyond += 1
+                continue
+
+            levelOb = levels[index]
+            existing = pie_import.getConnectors(levelOb)
+
+            if existing and not self.replace:
+                kept += 1
+                continue
+
+            for ob in existing:
+                bpy.data.objects.remove(ob, do_unlink=True)
+
+            for number, location in enumerate(level['CONNECTORS'], start=1):
+                pie_import.makeConnector(
+                    context.collection, levelOb, number, location
+                )
+                added += 1
+
+        if beyond:
+            self.report(
+                {'WARNING'},
+                '{n} level(s) of the source have no counterpart here, so '
+                'their connectors were left out'.format(n=beyond)
+            )
+
+        if kept:
+            self.report(
+                {'INFO'},
+                '{n} level(s) already had connectors and were left '
+                'alone'.format(n=kept)
+            )
+
+        self.report({'INFO'}, '{n} connector(s) added'.format(n=added))
+
+        return {'FINISHED'}
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+
+        return {'RUNNING_MODAL'}
 
 
 class PIE_ObjectOptions(bpy.types.PropertyGroup):
@@ -1012,6 +1107,7 @@ class PIE_ImportOperation(bpy.types.Operator):
 
 
 classes = (
+    PIE_ImportConnectorsOperation,
     PIE_TexDirProps,
     PIE_TexDirList,
     PIE_TexDirOperationAdd,

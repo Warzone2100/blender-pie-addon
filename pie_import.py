@@ -25,7 +25,7 @@ import os
 import math
 from . import pie_material
 from .shared import getTexAnimGrp, bindActionSlot, actionIsShared, \
-    PIE_POLY_TEX, PIE_POLY_TEXANIM, PIE_POLY_KNOWN
+    naturalNameKey, PIE_POLY_TEX, PIE_POLY_TEXANIM, PIE_POLY_KNOWN
 
 
 def convertStrListToFloatList(ls):
@@ -86,6 +86,33 @@ def newTexAnimGroup(ob, poly, intUV):
     else:
         ob.pie_tex_anim_grps[grpII].imageWidth = float(poly[7])
         ob.pie_tex_anim_grps[grpII].imageHeight = float(poly[8])
+
+
+def makeConnector(collection, levelOb, index, location):
+    """Add one connector to a level, named the way an import names them.
+
+    The order matters: the game reaches connectors by index and what each
+    one means is fixed, so connector 1 of a chassis is the ground turret
+    mount and connector 2 the one for VTOL weapons.
+    """
+    connectorOb = bpy.data.objects.new(
+        '{name} Connector{num}'.format(name=levelOb.name, num=index), None
+    )
+    connectorOb.empty_display_size = 0.125
+    connectorOb.empty_display_type = 'ARROWS'
+    connectorOb.location = location
+    connectorOb.parent = levelOb
+    connectorOb.pie_object_prop.pieType = 'CONNECTOR'
+
+    collection.objects.link(connectorOb)
+
+    return connectorOb
+
+
+def getConnectors(levelOb):
+    """A level's connectors, in the order they are written out."""
+    return [ob for ob in sorted(levelOb.children, key=naturalNameKey)
+            if ob.pie_object_prop.pieType == 'CONNECTOR']
 
 
 class ImportOptions():
@@ -443,21 +470,10 @@ class Importer():
 
             # * CONNECTORS * #
 
-            ii = 1
-            for connector in level['CONNECTORS']:
-                connectorOb = bpy.data.objects.new(
-                    '{name} Connector{num}'.format(name=nameStr, num=ii), None
+            for ii, connector in enumerate(level['CONNECTORS'], start=1):
+                makeConnector(
+                    bpy.context.collection, meshOb, ii, connector
                 )
-                connectorOb.empty_display_size = 0.125
-                connectorOb.empty_display_type = 'ARROWS'
-                connectorOb.location = connector
-                connectorOb.parent = meshOb
-
-                connectorOb.pie_object_prop.pieType = 'CONNECTOR'
-
-                bpy.context.collection.objects.link(connectorOb)
-
-                ii += 1
 
             # * ANIMOBJECT * #
 

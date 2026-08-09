@@ -26,8 +26,8 @@ import math
 import os
 import re
 from . import pie_material
-from .shared import getTexAnimGrp, getActionCurves, \
-    PIE_POLY_TEX, PIE_POLY_TEXANIM
+from .shared import getTexAnimGrp, getActionCurves, getLevelObjects, \
+    naturalNameKey, PIE_POLY_TEX, PIE_POLY_TEXANIM
 
 
 def getCornerNormals(bm, sourceMesh, name):
@@ -90,16 +90,6 @@ def uvIsDegenerate(uv):
     d1 = (uv[1][0] - uv[0][0], uv[1][1] - uv[0][1])
     d2 = (uv[2][0] - uv[0][0], uv[2][1] - uv[0][1])
     return d1[0] * d2[1] - d1[1] * d2[0] == 0.0
-
-
-def naturalNameKey(ob):
-    """Sort key for object names which compares digit runs by value.
-
-    Blender lists children in plain alphabetical order, which would place
-    "Level10" before "Level2" and permute the exported level indices.
-    """
-    return [int(part) if part.isdigit() else part.lower()
-            for part in re.split(r'(\d+)', ob.name)]
 
 
 def adjustToIntUv(num):
@@ -335,17 +325,7 @@ class Exporter():
 
                 lvl = 0
 
-                def getDescendantObs(parent):
-                    arr = []
-                    for child in sorted(parent.children, key=naturalNameKey):
-                        if (child.pie_object_prop.pieType == 'LEVEL'
-                                and child.type == 'MESH'):
-                            arr.append(child)
-                            childDescendants = getDescendantObs(child)
-                            arr.extend(childDescendants)
-                    return arr
-
-                lvlObs = getDescendantObs(ob)
+                lvlObs = getLevelObjects(ob)
 
                 if lvlObs:
                     self.log('Exporting {pie} levels'.format(pie=nameStr))
@@ -567,10 +547,13 @@ class Exporter():
                             .format(pie=nameStr, num=lvl)
                         )
 
-                    connectorObs = []
-                    for connector in child.children:
-                        if connector.pie_object_prop.pieType == 'CONNECTOR':
-                            connectorObs.append(connector)
+                    # the game reaches connectors by index and what each
+                    # one means is fixed, so the order has to be stated
+                    # rather than left to how Blender lists children
+                    connectorObs = [
+                        ob for ob in sorted(child.children, key=naturalNameKey)
+                        if ob.pie_object_prop.pieType == 'CONNECTOR'
+                    ]
 
                     if connectorObs:
                         self.log(

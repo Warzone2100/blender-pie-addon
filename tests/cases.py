@@ -917,6 +917,85 @@ def test_shared_action_is_not_removed():
     return 'kept'
 
 
+CONNECTED = """PIE 3
+TYPE 200
+TEXTURE 0 page-1-test.png 0 0
+LEVELS 2
+LEVEL 1
+POINTS 3
+\t0 0 0
+\t100 0 0
+\t0 100 0
+POLYGONS 1
+\t200 3 0 1 2 0 0 1 0 0 1
+CONNECTORS 2
+\t10 20 30
+\t-5 0 7
+LEVEL 2
+POINTS 3
+\t0 0 0
+\t100 0 0
+\t0 100 0
+POLYGONS 1
+\t200 3 0 1 2 0 0 1 0 0 1
+CONNECTORS 1
+\t1 2 3
+"""
+
+
+def test_connectors_imported_from_another_model():
+    """The game reaches connectors by index and what each one means is
+    fixed, so they have to arrive on the matching level and in order."""
+    emptyScene()
+    importPie(writeFile('plain2.pie', CONNECTED.replace(
+        'CONNECTORS 2\n\t10 20 30\n\t-5 0 7\n', ''
+    ).replace('CONNECTORS 1\n\t1 2 3\n', '')))
+
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    bpy.context.view_layer.objects.active = root
+
+    source = writeFile('donor.pie', CONNECTED)
+    bpy.ops.pie.import_connectors(filepath=source, replace=True)
+
+    _, levels = readPie(exportPie('plain2'))
+
+    check(levels[0].connectors == [(10.0, 20.0, 30.0), (-5.0, 0.0, 7.0)],
+          'level 1 came out with ' + str(levels[0].connectors))
+    check(levels[1].connectors == [(1.0, 2.0, 3.0)],
+          'level 2 came out with ' + str(levels[1].connectors))
+
+    return '3 across 2 levels'
+
+
+def test_existing_connectors_kept_unless_replacing():
+    """Replacing is destructive and the order carries the meaning, so a
+    level which already has some is left alone by default."""
+    emptyScene()
+    importPie(writeFile('hasconn.pie', CONNECTED))
+
+    root = [ob for ob in bpy.data.objects
+            if ob.pie_object_prop.pieType == 'ROOT'][0]
+    bpy.context.view_layer.objects.active = root
+
+    other = writeFile('other.pie', CONNECTED.replace(
+        '\t10 20 30', '\t99 99 99'
+    ))
+    bpy.ops.pie.import_connectors(filepath=other, replace=False)
+
+    _, levels = readPie(exportPie('hasconn'))
+    check(levels[0].connectors[0] == (10.0, 20.0, 30.0),
+          'the existing connectors were overwritten: '
+          + str(levels[0].connectors))
+
+    bpy.ops.pie.import_connectors(filepath=other, replace=True)
+    _, levels = readPie(exportPie('hasconn'))
+    check(levels[0].connectors[0] == (99.0, 99.0, 99.0),
+          'replacing did not take: ' + str(levels[0].connectors))
+
+    return 'kept, then replaced'
+
+
 # ---------------------------------------------------------------- packaging ---
 
 def test_extension_manifest_is_valid():
