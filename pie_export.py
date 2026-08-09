@@ -22,9 +22,47 @@
 
 import bpy
 import bmesh
+import math
 import os
 import re
 from .shared import getTexAnimGrp
+
+
+def getCornerNormals(bm, sourceMesh, name):
+    """Split normals of a triangulated bmesh, one per face corner.
+
+    Reading them back through a temporary mesh is what makes sharp edges,
+    custom normals and the Weighted Normal modifier count, none of which
+    are visible in a face normal.
+    """
+    mesh = bpy.data.meshes.new(name)
+
+    try:
+        bm.to_mesh(mesh)
+
+        if hasattr(mesh, 'corner_normals'):
+            return [tuple(n.vector) for n in mesh.corner_normals]
+
+        # Blender before 4.1, where split normals are opt in per mesh
+        mesh.use_auto_smooth = getattr(sourceMesh, 'use_auto_smooth', True)
+        mesh.auto_smooth_angle = getattr(
+            sourceMesh, 'auto_smooth_angle', math.pi
+        )
+        mesh.calc_normals_split()
+        return [tuple(loop.normal) for loop in mesh.loops]
+    finally:
+        bpy.data.meshes.remove(mesh)
+
+
+def uvIsDegenerate(uv):
+    """True when the three corner UVs of a triangle have no area.
+
+    The game cannot build a tangent frame for such a triangle and has to
+    borrow one from a neighbour, so the normal map reads wrong there.
+    """
+    d1 = (uv[1][0] - uv[0][0], uv[1][1] - uv[0][1])
+    d2 = (uv[2][0] - uv[0][0], uv[2][1] - uv[0][1])
+    return d1[0] * d2[1] - d1[1] * d2[0] == 0.0
 
 
 def naturalNameKey(ob):
@@ -71,8 +109,53 @@ def getTypeNumMask(prop):
 
 class Exporter():
 
+    def warn(self, message):
+        print('WARNING: ' + message)
+        self.warnings.append(message)
+
+    def pie_buildNormals(self, child, bm, depsgraph, nameStr, lvl):
+        """Build the NORMALS block for one triangulated level mesh.
+
+        The game only generates tangents for a level whose normal count
+        matches its polygon count, and discards the whole block otherwise
+        without saying so, which is why the count is checked here.
+        """
+        sourceMesh = child.evaluated_get(depsgraph).data
+        normals = getCornerNormals(bm, sourceMesh, nameStr + ' Normals')
+
+        if len(normals) != len(bm.faces) * 3:
+            self.warn(
+                '{pie} level {num}: got {n} corner normals for {f} '
+                'triangles, NORMALS not written'
+                .format(pie=nameStr, num=lvl,
+                        n=len(normals), f=len(bm.faces))
+            )
+            return ''
+
+        print(
+            'Exporting {pie} level {num} normals'
+            .format(pie=nameStr, num=lvl)
+        )
+
+        out = ['\nNORMALS {num}'.format(num=len(bm.faces))]
+
+        for ii in range(len(bm.faces)):
+            val = []
+
+            # corner order and axis swap both match the polygon line
+            for corner in (0, 2, 1):
+                n = normals[ii * 3 + corner]
+                val += ['{:.6f}'.format(n[0]),
+                        '{:.6f}'.format(n[2]),
+                        '{:.6f}'.format(n[1])]
+
+            out.append('\n\t' + ' '.join(val))
+
+        return ''.join(out)
+
     def pie_export(self, scene, path, obs):
         self.scene = scene
+        self.warnings = []
 
         for ob in obs:
 
@@ -229,12 +312,20 @@ class Exporter():
 
                     if bm.faces:
                         faceStr = ''
+                        degenerateUvs = 0
                         print(
                             'Exporting {pie} level {num} polygons'
                             .format(pie=nameStr, num=lvl)
                         )
 
                         faceStr += '\nPOLYGONS {num}'.format(num=len(bm.faces))
+
+                        if childProp.exportNormals:
+                            normalStr = self.pie_buildNormals(
+                                child, bm, depsgraph, nameStr, lvl
+                            )
+                        else:
+                            normalStr = ''
 
                         if len(child.pie_tex_anim_grps):
                             texAnimGrpLayer = getTexAnimGrp(bm)
@@ -258,6 +349,9 @@ class Exporter():
                             for ii, loop in enumerate(face.loops):
                                 uvOut[ii].append(round(loop[uvLayer].uv[0], 6))
                                 uvOut[ii].append(round(loop[uvLayer].uv[1], 6))
+
+                            if uvIsDegenerate(uvOut):
+                                degenerateUvs += 1
 
                             uvx1 = round(uvOut[0][0], 4)
                             uvy1 = round(-uvOut[0][1] + 1, 4)
@@ -320,9 +414,15 @@ class Exporter():
                                     uvy3=uvy2,
                                 )
 
-                        # if child.pie_object_prop.exportNormal is True:
-                        #     pieFile.write(normalStr)
+                        if degenerateUvs:
+                            self.warn(
+                                '{pie} level {num}: {n} triangle(s) have no '
+                                'UV area, so the game cannot build a tangent '
+                                'frame for them'
+                                .format(pie=nameStr, num=lvl, n=degenerateUvs)
+                            )
 
+                        pieFile.write(normalStr)
                         pieFile.write(faceStr)
 
                     connectorObs = []

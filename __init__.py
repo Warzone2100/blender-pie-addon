@@ -56,7 +56,7 @@ DESC_ROOT_INTERPOLATE = f'''Toggles sub-keyframe interpolation for the anim obje
 
 DESC_LEV_ANIMTIME = f'''Amount of time each animation cycles takes to complete'''
 DESC_LEV_ANIMCYCLE = f'''Number of times an animation will repeat.\n"0" indicates that the animation will loop indefinitely'''
-DESC_LEV_EXPNORNMAL = f'''Indicates if the mesh's vertex normals are exported'''
+DESC_LEV_EXPNORNMAL = f'''Writes a NORMALS block holding the mesh's split normals.\nThe game needs one to shade the level with tangent space normal maps rather than object space ones'''
 
 DESC_IMPORT_FILEPATH = f'''File path used for importing a .pie file'''
 DESC_EXPORT_DIRECTORY = f'''File directory used for exporting .pie files'''
@@ -499,7 +499,7 @@ class PIE_ObjectPanel(bpy.types.Panel):
 
             layout.separator()
             layout.use_property_split = True
-            # layout.prop(field, 'exportNormal', text='Export vertex normals')
+            layout.prop(field, 'exportNormals', text='Export vertex normals')
             layout.prop(field, 'animTime', text='Animation Time')
             layout.prop(field, 'animCycle', text='Animation Cycles')
 
@@ -542,9 +542,10 @@ class PIE_ObjectOptions(bpy.types.PropertyGroup):
     normal: StrProp(options=set())
     specular: StrProp(options=set())
 
-    # exportNormal: BoolProp(
-    #     options=set(), name='exportNormal', description=DESC_LEV_EXPNORNMAL
-    # )
+    exportNormals: BoolProp(
+        options=set(), name='exportNormals',
+        description=DESC_LEV_EXPNORNMAL, default=True
+    )
     overrideInterpolate: BoolProp(
         options=set(), name="Level Override Interpolate", default=False
     )
@@ -621,6 +622,9 @@ class PIE_ExportOperationQuick(bpy.types.Operator):
         else:
             exporter.pie_export(scene, rootDir, obs)
 
+            for message in exporter.warnings:
+                self.report({'WARNING'}, message)
+
         return {'FINISHED'}
 
 
@@ -662,6 +666,9 @@ class PIE_ExportOperation(bpy.types.Operator):
             )
         else:
             exporter.pie_export(scene, self.properties.directory, obs)
+
+            for message in exporter.warnings:
+                self.report({'WARNING'}, message)
 
         return {'FINISHED'}
 
