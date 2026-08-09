@@ -477,6 +477,7 @@ class PIE_ObjectPanel(bpy.types.Panel):
             layout.prop(field, "animInterpolate")
             if field.pieVersion in ['2', '3']:
                 layout.prop(field, 'texture', text='Texture map')
+                layout.prop(field, 'tcmaskTexture', text='Team mask map')
                 layout.prop(field, 'normal', text='Normal map')
                 layout.prop(field, 'specular', text='Specular map')
 
@@ -536,6 +537,7 @@ class PIE_ObjectOptions(bpy.types.PropertyGroup):
     stretch: BoolProp(options=set())
     tcMask: BoolProp(options=set())
     texture: StrProp(options=set())
+    tcmaskTexture: StrProp(options=set())
     normal: StrProp(options=set())
     specular: StrProp(options=set())
 
