@@ -213,6 +213,18 @@ class Importer():
                         result = tuple(convertPolygonList(ls))
                         self.polygonFlags.add(result[0])
 
+                        # from_pydata accepts an index past the end of the
+                        # points and builds a broken mesh out of it, where
+                        # the game refuses the file
+                        points = len(pie_info['LEVELS'][lvl]['POINTS'])
+
+                        for index in result[2:5]:
+                            if index < 0 or index >= points:
+                                raise ValueError(
+                                    'point index {i} in a level with {n} '
+                                    'points'.format(i=index, n=points)
+                                )
+
                     elif reading == 'ANIMOBJECT':
                         result = tuple(convertAnimTransformList(ls))
 
@@ -625,7 +637,10 @@ class Importer():
             # object generation switches modes several times, so a failure
             # part way through can leave the scene in edit or pose mode
             if bpy.context.mode != 'OBJECT' and bpy.context.object:
-                bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
+                try:
+                    bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
+                except RuntimeError:
+                    pass
 
     def pie_import_quick(self, scene, pieDir, pieMesh, options=None):
         self.pie_run_import(

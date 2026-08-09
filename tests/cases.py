@@ -629,6 +629,63 @@ def test_meshes_already_in_a_model_are_refused():
     raise AssertionError('a level was wrapped a second time')
 
 
+def test_point_index_range_checked():
+    """from_pydata takes an index past the end of the points and builds a
+    broken mesh from it, where the game refuses the file."""
+    body = MINIMAL.replace('\t200 3 0 1 2', '\t200 3 0 1 9')
+    path = writeFile('badindex.pie', body)
+    emptyScene()
+
+    try:
+        importPie(path)
+    except ValueError as err:
+        check('9' in str(err), 'error does not name the index: ' + str(err))
+        return 'index past the points rejected'
+
+    raise AssertionError('a polygon indexing a missing point was accepted')
+
+
+def test_unexpected_failure_is_reported():
+    """An error the add-on did not expect used to leave the operator, and
+    the user with a traceback and half a scene."""
+    original = ADDON.importer.pie_generateBlenderObjects
+
+    def explode(*args, **kwargs):
+        raise TypeError('a failure nothing is looking for')
+
+    emptyScene()
+    writeFile('boom.pie', MINIMAL)
+    bpy.context.scene.pie_import_prop.rootDir = outDir() + os.sep
+    bpy.context.scene.pie_import_prop.pieFile = 'boom.pie'
+
+    ADDON.importer.pie_generateBlenderObjects = explode
+
+    # Blender turns a reported error into RuntimeError for a caller, so
+    # that is what a handled failure looks like from here, and the
+    # original type escaping is what it used to look like
+    try:
+        result = bpy.ops.pie.import_quick()
+        raised = None
+    except TypeError as err:
+        raise AssertionError(
+            'the failure left the operator unhandled: {e}'.format(e=err)
+        )
+    except RuntimeError as err:
+        result = None
+        raised = str(err)
+    finally:
+        ADDON.importer.pie_generateBlenderObjects = original
+
+    check(raised is not None,
+          'the operator returned {r} instead of reporting'.format(r=result))
+    check('TypeError' in raised,
+          'the report does not name the kind of failure: ' + raised)
+    check('a failure nothing is looking for' in raised,
+          'the report does not carry the message: ' + raised)
+
+    return 'converted into a reported error'
+
+
 # ---------------------------------------------------------------- packaging ---
 
 def test_extension_manifest_is_valid():

@@ -53,6 +53,7 @@ import re
 import shutil
 import sys
 import tempfile
+import traceback
 
 import bpy
 
@@ -169,6 +170,14 @@ def inspect(path):
 # ----------------------------------------------------------------- files ---
 
 READABLE = ('.pie', '.obj')
+
+
+def describe(err):
+    """A bad file says enough on its own, anything else names its type."""
+    if isinstance(err, (OSError, ValueError)):
+        return str(err)
+
+    return '%s: %s' % (type(err).__name__, err)
 
 
 def collect(paths):
@@ -390,8 +399,9 @@ def convert(addon, root, source, outDir, options, args):
             addon.importer.pie_import(bpy.context.scene, source, options)
             result['missingTextures'] = sorted(set(addon.importer.missing))
             result['warnings'] += list(addon.importer.warnings)
-    except (OSError, ValueError, RuntimeError) as err:
-        result['errors'].append('import: %s' % err)
+    except Exception as err:                                # noqa: BLE001
+        result['errors'].append('import: %s' % describe(err))
+        traceback.print_exc()
         return result
 
     roots = [ob for ob in bpy.data.objects
@@ -415,8 +425,9 @@ def convert(addon, root, source, outDir, options, args):
             )
             result['warnings'] += list(addon.exporter.warnings)
             result['errors'] += list(addon.exporter.errors)
-    except (OSError, ValueError, RuntimeError) as err:
-        result['errors'].append('export: %s' % err)
+    except Exception as err:                                # noqa: BLE001
+        result['errors'].append('export: %s' % describe(err))
+        traceback.print_exc()
         return result
 
     result['output'] = written

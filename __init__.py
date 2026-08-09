@@ -22,6 +22,7 @@
 import bpy
 import bmesh
 import os
+import traceback
 from . import pie_export
 from . import pie_import
 from . import pie_material
@@ -655,7 +656,9 @@ class PIE_ExportOperationQuick(bpy.types.Operator):
     bl_label = 'Export .pie'
     bl_options = {'UNDO'}
 
-    def invoke(self, context, event):
+    # execute rather than invoke, so that a script can call this and the
+    # button still reaches it through Blender's default invoke
+    def execute(self, context):
         scene = context.scene
         rootDir = bpy.path.abspath(scene.pie_export_prop.rootDir)
 
@@ -688,7 +691,12 @@ class PIE_ExportOperationQuick(bpy.types.Operator):
                 )
             )
         else:
-            exporter.pie_export(scene, rootDir, obs)
+            try:
+                exporter.pie_export(scene, rootDir, obs)
+            except Exception as err:                        # noqa: BLE001
+                traceback.print_exc()
+                self.report({'ERROR'}, describeError('export', err))
+                return {'CANCELLED'}
 
             for message in exporter.warnings:
                 self.report({'WARNING'}, message)
@@ -736,7 +744,12 @@ class PIE_ExportOperation(bpy.types.Operator):
                 )
             )
         else:
-            exporter.pie_export(scene, self.properties.directory, obs)
+            try:
+                exporter.pie_export(scene, self.properties.directory, obs)
+            except Exception as err:                        # noqa: BLE001
+                traceback.print_exc()
+                self.report({'ERROR'}, describeError('export', err))
+                return {'CANCELLED'}
 
             for message in exporter.warnings:
                 self.report({'WARNING'}, message)
@@ -753,6 +766,21 @@ class PIE_ExportOperation(bpy.types.Operator):
 
 
 importer = pie_import.Importer()
+
+
+def describeError(action, err):
+    """What failed, and for an unexpected failure what kind it was.
+
+    A bad file raises OSError or ValueError and its message says enough. A
+    different type means the add-on itself went wrong, which is worth
+    saying rather than presenting as a problem with the model.
+    """
+    if isinstance(err, (OSError, ValueError)):
+        return 'Could not {a}: {e}'.format(a=action, e=err)
+
+    return 'Could not {a}: {t}: {e}'.format(
+        a=action, t=type(err).__name__, e=err
+    )
 
 
 def reportMissingTextures(operator, importer):
@@ -826,7 +854,9 @@ class PIE_ImportOperationQuick(bpy.types.Operator):
     bl_label = 'Import .pie'
     bl_options = {'UNDO'}
 
-    def invoke(self, context, event):
+    # execute rather than invoke, so that a script can call this and the
+    # button still reaches it through Blender's default invoke
+    def execute(self, context):
         scene = context.scene
         fileName = scene.pie_import_prop.pieFile
         rootDir = scene.pie_import_prop.rootDir
@@ -844,8 +874,10 @@ class PIE_ImportOperationQuick(bpy.types.Operator):
 
         try:
             importer.pie_import_quick(scene, rootDir, fileName)
-        except (OSError, ValueError) as err:
-            self.report({'ERROR'}, 'Could not import: {e}'.format(e=err))
+        except Exception as err:                            # noqa: BLE001
+            # the console keeps the stack, the user gets the message
+            traceback.print_exc()
+            self.report({'ERROR'}, describeError('import', err))
             return {'CANCELLED'}
 
         reportMissingTextures(self, importer)
@@ -876,8 +908,10 @@ class PIE_ImportOperation(bpy.types.Operator):
 
         try:
             importer.pie_import(context.scene, self.properties.filepath)
-        except (OSError, ValueError) as err:
-            self.report({'ERROR'}, 'Could not import: {e}'.format(e=err))
+        except Exception as err:                            # noqa: BLE001
+            # the console keeps the stack, the user gets the message
+            traceback.print_exc()
+            self.report({'ERROR'}, describeError('import', err))
             return {'CANCELLED'}
 
         reportMissingTextures(self, importer)
