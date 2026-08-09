@@ -48,6 +48,19 @@ SLOTS = ('TEXTURE', 'TCMASK', 'NORMALMAP', 'SPECULARMAP')
 MATERIAL_KEY = 'pie_material_key'
 
 
+def declaredMaps(material):
+    """Texture names a material was built from, by .pie slot."""
+    maps = {}
+
+    for slot in SLOTS:
+        name = material.get('pie_' + slot.lower(), '')
+
+        if name:
+            maps[slot] = name
+
+    return maps
+
+
 # ------------------------------------------------------------- textures ---
 
 def findTextureDir(piePath, configured):
@@ -471,6 +484,11 @@ def getMaterial(maps, texDir, tangentSpace, shadingModel, teamColour,
 
     material = bpy.data.materials.new(name)
     material[MATERIAL_KEY] = key
+
+    # the names the model declares, kept on the material so that another
+    # format can be given them without guessing from the node tree
+    for slot in SLOTS:
+        material['pie_' + slot.lower()] = maps.get(slot, '')
     material.use_nodes = True
     material.node_tree.nodes.clear()
 

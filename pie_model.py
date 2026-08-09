@@ -126,7 +126,7 @@ def setTexMaps(ob, maps):
 
 
 def makePieModel(context, name, meshObs, version='4', applyTransforms=True,
-                 readMaterials=True):
+                 readMaterials=True, extraTexMaps=None):
     """Wrap meshes as a .pie model and return the new root object.
 
     Levels are numbered in the order given. Anything the source format
@@ -149,13 +149,21 @@ def makePieModel(context, name, meshObs, version='4', applyTransforms=True,
     root.show_in_front = True
 
     maps = {}
+    perLevel = []
 
     for ii, ob in enumerate(meshObs, start=1):
         if applyTransforms:
             applyObjectTransform(ob)
 
-        if readMaterials and not maps and ob.data.materials:
-            maps = texMapsFromMaterial(ob.data.materials[0])
+        levelMaps = {}
+
+        if readMaterials and ob.data.materials:
+            levelMaps = texMapsFromMaterial(ob.data.materials[0])
+
+        if not maps:
+            maps = dict(levelMaps)
+
+        perLevel.append((ob, levelMaps))
 
         levelName = ob.name
 
@@ -179,8 +187,17 @@ def makePieModel(context, name, meshObs, version='4', applyTransforms=True,
         # an imported .pie does
         ob.pie_object_prop.exportNormals = bool(ob.data.has_custom_normals)
 
+    if extraTexMaps:
+        maps.update(extraTexMaps)
+
     if maps:
         setTexMaps(root, maps)
+
+    # a level whose material names a different map overrides the root for
+    # that slot, which is what the format allows from version 4 on
+    for ob, levelMaps in perLevel:
+        setTexMaps(ob, {slot: name for slot, name in levelMaps.items()
+                        if maps.get(slot) != name})
 
     context.view_layer.objects.active = root
     return root
