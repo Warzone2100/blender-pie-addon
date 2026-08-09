@@ -29,5 +29,6 @@ paths_exclude_pattern = [
   "/.git/",
   "/.gitignore",
   "/docs/",
+  "/tests/",
   "/TODO.txt",
 ]

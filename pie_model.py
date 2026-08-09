@@ -126,12 +126,16 @@ def setTexMaps(ob, maps):
 
 
 def makePieModel(context, name, meshObs, version='4', applyTransforms=True,
-                 readMaterials=True, extraTexMaps=None):
+                 readMaterials=True, extraTexMaps=None, exportNormals=True):
     """Wrap meshes as a .pie model and return the new root object.
 
     Levels are numbered in the order given. Anything the source format
     cannot describe, such as connectors, events and the model flags, is
     left at its default for the artist to fill in.
+
+    Pass exportNormals as None to take that setting from each mesh, which
+    is what a file holding its own normals should do. A mesh built in
+    Blender has none to read, so the default is to write them.
     """
     # rename the meshes first, or the root collides with a mesh already
     # holding the model's name and the exported file is named after the
@@ -183,9 +187,10 @@ def makePieModel(context, name, meshObs, version='4', applyTransforms=True,
         ob.parent_bone = boneName
         ob.pie_object_prop.pieType = 'LEVEL'
 
-        # the source decides whether this level gets normals, the same way
-        # an imported .pie does
-        ob.pie_object_prop.exportNormals = bool(ob.data.has_custom_normals)
+        ob.pie_object_prop.exportNormals = (
+            bool(ob.data.has_custom_normals) if exportNormals is None
+            else exportNormals
+        )
 
     if extraTexMaps:
         maps.update(extraTexMaps)

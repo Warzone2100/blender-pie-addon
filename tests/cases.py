@@ -1,0 +1,688 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*- #
+
+# ##### BEGIN GPL LICENSE BLOCK #####
+#
+#  This program is free software; you can redistribute it and/or
+#  modify it under the terms of the GNU General Public License
+#  as published by the Free Software Foundation; either version 2
+#  of the License, or (at your option) any later version.
+#
+#  This program is distributed in the hope that it will be useful,
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#  GNU General Public License for more details.
+#
+#  You should have received a copy of the GNU General Public License
+#  along with this program; if not, write to the Free Software Foundation,
+#  Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+#
+# ##### END GPL LICENSE BLOCK #####
+
+"""The tests themselves.
+
+Each one stands for something the game gets wrong quietly when the add-on
+gets it wrong, so the comment on each says what breaks rather than what is
+being called.
+
+The .pie reader here is deliberately separate from the importer's, so that
+a test compares the file against an independent reading of it.
+"""
+
+import math
+import os
+import tempfile
+
+import bpy
+
+# filled in by the runner
+ADDON = None
+CORPUS = None
+
+OUT = os.path.join(tempfile.gettempdir(), 'pie_addon_tests')
+
+
+class Skip(Exception):
+    """Raised by a test which needs something it was not given."""
+
+
+# ----------------------------------------------------------- reading back ---
+
+class Level():
+    def __init__(self):
+        self.points = []
+        self.polys = []
+        self.flags = []
+        self.normals = []
+        self.connectors = []
+        self.declaredNormals = 0
+        self.declaredPoints = None
+        self.declaredPolygons = None
+
+
+def readPie(path):
+    """Return (directives, levels) of a .pie, without using the add-on."""
+    with open(path, 'r') as fh:
+        lines = fh.read().split('\n')
+
+    directives = []
+    levels = []
+    level = None
+    ii = 0
+
+    while ii < len(lines):
+        tokens = lines[ii].split('#')[0].split()
+        ii += 1
+
+        if not tokens:
+            continue
+
+        key = tokens[0].upper()
+
+        if key in ('PIE', 'TYPE', 'INTERPOLATE', 'LEVELS', 'EVENT',
+                   'TEXTURE', 'TCMASK', 'NORMALMAP', 'SPECULARMAP'):
+            directives.append(tokens)
+            continue
+
+        if key == 'LEVEL':
+            level = Level()
+            levels.append(level)
+            continue
+
+        if level is None:
+            continue
+
+        if key == 'POINTS':
+            level.declaredPoints = int(tokens[1])
+            for _ in range(level.declaredPoints):
+                level.points.append(
+                    tuple(float(v) for v in lines[ii].split()[:3])
+                )
+                ii += 1
+        elif key == 'CONNECTORS':
+            for _ in range(int(tokens[1])):
+                level.connectors.append(
+                    tuple(round(float(v), 3) for v in lines[ii].split()[:3])
+                )
+                ii += 1
+        elif key == 'NORMALS':
+            level.declaredNormals = int(tokens[1])
+            for _ in range(level.declaredNormals):
+                values = [float(v) for v in lines[ii].split()]
+                level.normals.append(
+                    [tuple(values[3 * k:3 * k + 3]) for k in range(3)]
+                )
+                ii += 1
+        elif key in ('POLYGONS', 'SHADOWPOLYGONS'):
+            count = int(tokens[1])
+
+            if key == 'POLYGONS':
+                level.declaredPolygons = count
+
+            for _ in range(count):
+                values = lines[ii].split()
+                ii += 1
+
+                if key != 'POLYGONS':
+                    continue
+
+                level.flags.append(values[0])
+                level.polys.append([int(v) for v in values[2:5]])
+
+    return directives, levels
+
+
+def faceNormal(points, idx):
+    p0, p1, p2 = [points[i] for i in idx]
+    u = [p1[i] - p0[i] for i in range(3)]
+    v = [p2[i] - p0[i] for i in range(3)]
+    n = (u[1] * v[2] - u[2] * v[1],
+         u[2] * v[0] - u[0] * v[2],
+         u[0] * v[1] - u[1] * v[0])
+    length = math.sqrt(sum(c * c for c in n))
+    return None if length < 1e-9 else [c / length for c in n]
+
+
+# -------------------------------------------------------------- scaffolding ---
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def outDir():
+    os.makedirs(OUT, exist_ok=True)
+    return OUT
+
+
+def emptyScene(materials=False):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.pie_import_prop.createMaterials = materials
+
+
+def writeFile(name, body):
+    path = os.path.join(outDir(), name)
+
+    with open(path, 'w') as fh:
+        fh.write(body)
+
+    return path
+
+
+def importPie(path):
+    ADDON.importer.pie_import(bpy.context.scene, path)
+
+
+def exportPie(name=None):
+    """Export every root in the scene and return the path of the first."""
+    roots = [ob for ob in bpy.data.objects
+             if ob.pie_object_prop.pieType == 'ROOT']
+    check(roots, 'no root object in the scene')
+    ADDON.exporter.pie_export(bpy.context.scene, outDir() + os.sep, roots)
+    return os.path.join(outDir(), (name or roots[0].name) + '.pie')
+
+
+def roundTrip(name, body):
+    """Write a .pie, import it, export it, return both readings."""
+    source = writeFile(name + '.pie', body)
+    emptyScene()
+    importPie(source)
+    return readPie(source), readPie(exportPie(name))
+
+
+def makeModel(name, primitive='cube', **kwargs):
+    """Build a model around a fresh primitive and return its root."""
+    getattr(bpy.ops.mesh, 'primitive_' + primitive + '_add')(**kwargs)
+    ob = bpy.context.object
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.pie.make_model(name=name, applyTransforms=True,
+                           readMaterials=False)
+    return ob
+
+
+MINIMAL = """PIE 3
+TYPE 200
+TEXTURE 0 page-1-test.png 0 0
+LEVELS 1
+LEVEL 1
+POINTS 3
+\t0 0 0
+\t100 0 0
+\t0 100 0
+POLYGONS 1
+\t200 3 0 1 2 0 0 1 0 0 1
+"""
+
+
+# ------------------------------------------------------------------ parsing ---
+
+def test_comments_and_blank_lines():
+    """An indented comment used to reach the token split with nothing in
+    it, and the importer raised IndexError on a valid file."""
+    body = MINIMAL.replace('LEVELS 1', '   # an indented comment\n\nLEVELS 1')
+    source, exported = roundTrip('comments', body)
+    check(len(exported[1]) == 1, 'expected one level')
+    check(exported[1][0].declaredPolygons == 1, 'expected one polygon')
+    return 'comment before a directive'
+
+
+def test_malformed_line_names_its_position():
+    """A bad value used to raise out of the importer with no idea which
+    file or line it came from."""
+    body = MINIMAL.replace('\t100 0 0', '\t100 0 x')
+    path = writeFile('malformed.pie', body)
+    emptyScene()
+
+    try:
+        importPie(path)
+    except ValueError as err:
+        text = str(err)
+        check('malformed.pie' in text, 'error does not name the file: ' + text)
+        check('line 8' in text, 'error does not name the line: ' + text)
+        return text.split(':')[0]
+
+    raise AssertionError('a malformed file imported without complaint')
+
+
+def test_deprecated_directives_end_the_block():
+    """MATERIALS and SHADERS were not in the directive list, so the parser
+    kept reading the previous block and swallowed their values."""
+    body = MINIMAL.replace(
+        'POINTS 3', 'MATERIALS 0.5 0.5 0.5 1.0\nSHADERS 2 a.vert b.frag\nPOINTS 3'
+    )
+    source, exported = roundTrip('deprecated', body)
+    check(exported[1][0].declaredPoints == 3,
+          'points were lost around the deprecated directives')
+    return 'MATERIALS and SHADERS skipped'
+
+
+# -------------------------------------------------------------------- flags ---
+
+def test_type_flags_roll_and_pitch():
+    """TYPE bit 0x10 is roll and 0x20 is pitch. The importer had them the
+    other way round, so every round trip exchanged the two."""
+    for value, roll, pitch in (('210', True, False), ('220', False, True)):
+        body = MINIMAL.replace('TYPE 200', 'TYPE ' + value)
+        source, exported = roundTrip('type' + value, body)
+
+        root = [ob for ob in bpy.data.objects
+                if ob.pie_object_prop.pieType == 'ROOT'][0]
+        check(root.pie_object_prop.roll == roll,
+              'TYPE {v}: roll should be {r}'.format(v=value, r=roll))
+        check(root.pie_object_prop.pitch == pitch,
+              'TYPE {v}: pitch should be {p}'.format(v=value, p=pitch))
+
+        written = [d for d in exported[0] if d[0] == 'TYPE'][0]
+        check(written[1] == value,
+              'TYPE {v} came back as {w}'.format(v=value, w=written[1]))
+
+    return '0x10 roll, 0x20 pitch'
+
+
+def test_polygon_flags_are_hexadecimal():
+    """The game reads the flags with %x and tests two bits. Comparing the
+    field to a decimal literal missed every other combination."""
+    body = MINIMAL.replace(
+        '\t200 3 0 1 2 0 0 1 0 0 1',
+        '\t4200 3 0 1 2 4 100 0.5 0.5 0 0 1 0 0 1'
+    )
+    source, exported = roundTrip('texanim', body)
+
+    check(exported[1][0].flags == ['4200'],
+          'animated polygon came back as ' + str(exported[1][0].flags))
+
+    ob = [o for o in bpy.data.objects
+          if o.pie_object_prop.pieType == 'LEVEL'][0]
+    check(len(ob.pie_tex_anim_grps) == 1,
+          'the animated polygon did not produce a texture animation group')
+
+    return 'texanim bit read as a bit'
+
+
+def test_polygon_flags_unknown_bits_reported():
+    """A bit the format does not define is dropped, which is worth saying
+    rather than doing quietly."""
+    body = MINIMAL.replace('\t200 3', '\t1200 3')
+    path = writeFile('unknownbit.pie', body)
+    emptyScene()
+    importPie(path)
+
+    check(ADDON.importer.warnings,
+          'an undefined polygon flag bit was not reported')
+    check('1200' in ADDON.importer.warnings[0],
+          'the report does not name the value: '
+          + ADDON.importer.warnings[0])
+
+    return 'undefined bits reported'
+
+
+def test_polygon_line_length_checked():
+    """A polygon claiming animation without carrying it used to raise an
+    IndexError out of the importer, past everything catching errors."""
+    body = MINIMAL.replace('\t200 3', '\t4200 3')
+    path = writeFile('shorttexanim.pie', body)
+    emptyScene()
+
+    try:
+        importPie(path)
+    except ValueError as err:
+        check('4200' in str(err), 'error does not name the flags: ' + str(err))
+        return 'short animated line rejected'
+
+    raise AssertionError('a short animated polygon line was accepted')
+
+
+# ------------------------------------------------------------------ geometry ---
+
+def test_level_order_survives_ten_levels():
+    """Blender lists children alphabetically, so a model with ten or more
+    levels came back as level 1, 10, 11, 2 and so on."""
+    count = 12
+    body = ['PIE 3', 'TYPE 200', 'LEVELS {n}'.format(n=count)]
+
+    for ii in range(count):
+        body += [
+            'LEVEL {n}'.format(n=ii + 1),
+            'POINTS 3',
+            '\t{n} 0 0'.format(n=ii),
+            '\t100 0 0',
+            '\t0 100 0',
+            'POLYGONS 1',
+            '\t200 3 0 1 2 0 0 1 0 0 1',
+        ]
+
+    source, exported = roundTrip('levels', '\n'.join(body) + '\n')
+    check(len(exported[1]) == count,
+          'expected {n} levels'.format(n=count))
+
+    for ii, level in enumerate(exported[1]):
+        check(round(level.points[0][0]) == ii,
+              'level {n} holds the geometry of level {g}'
+              .format(n=ii + 1, g=round(level.points[0][0])))
+
+    return '{n} levels in order'.format(n=count)
+
+
+def test_connectors_keep_their_place():
+    """Connectors use a different axis order from points in the file, so
+    they are the easy thing to remap by mistake."""
+    body = MINIMAL + 'CONNECTORS 2\n\t10 20 30\n\t-5 0 7\n'
+    source, exported = roundTrip('connectors', body)
+    check(exported[1][0].connectors == [(10.0, 20.0, 30.0), (-5.0, 0.0, 7.0)],
+          'connectors came back as ' + str(exported[1][0].connectors))
+    return '2 connectors'
+
+
+def test_shadow_polygons_wind_like_level_polygons():
+    """The two were wound opposite ways inside one file, so a shadow mesh
+    faced the other way to the level it belongs to."""
+    body = MINIMAL + ('SHADOWPOINTS 3\n\t0 0 0\n\t100 0 0\n\t0 100 0\n'
+                      'SHADOWPOLYGONS 1\n\t0 3 0 1 2\n')
+    path = writeFile('shadow.pie', body)
+    emptyScene()
+    importPie(path)
+
+    level = [o for o in bpy.data.objects
+             if o.pie_object_prop.pieType == 'LEVEL'][0]
+    shadow = [o for o in bpy.data.objects
+              if o.pie_object_prop.pieType == 'SHADOW'][0]
+
+    a = tuple(level.data.polygons[0].normal)
+    b = tuple(shadow.data.polygons[0].normal)
+    dot = sum(x * y for x, y in zip(a, b))
+
+    check(dot > 0.99,
+          'the shadow face points the other way to the level face')
+    return 'same winding in Blender'
+
+
+# ------------------------------------------------------------------- normals ---
+
+def test_exported_normals_point_outward():
+    """The axis map from Blender to the file is a mirror, so a normal
+    written without matching the polygon winding comes out inward and the
+    model is lit from inside."""
+    emptyScene()
+    makeModel('sphere', 'uv_sphere', segments=12, ring_count=8)
+    _, levels = readPie(exportPie())
+    level = levels[0]
+
+    check(level.declaredNormals == level.declaredPolygons,
+          'normals do not match the polygon count')
+
+    total = 0
+    outward = 0
+
+    for idx, corners in zip(level.polys, level.normals):
+        surface = faceNormal(level.points, idx)
+
+        if surface is None:
+            continue
+
+        for corner in corners:
+            length = math.sqrt(sum(c * c for c in corner))
+
+            if length < 1e-6:
+                continue
+
+            total += 1
+
+            if sum(a * b for a, b in zip(corner, surface)) / length > 0:
+                outward += 1
+
+    check(total and outward == total,
+          '{n} of {t} corner normals point inward'
+          .format(n=total - outward, t=total))
+
+    return '{t} corners outward'.format(t=total)
+
+
+def test_normals_follow_the_source():
+    """Whether a level has normals decides which branch the game shades it
+    through, so adding them to a model baked for the other one breaks it."""
+    source, exported = roundTrip('nonormals', MINIMAL)
+    check(exported[1][0].declaredNormals == 0,
+          'a level with no normals gained some')
+
+    emptyScene()
+    makeModel('fresh')
+    _, levels = readPie(exportPie())
+    check(levels[0].declaredNormals == levels[0].declaredPolygons,
+          'a mesh built in Blender did not get normals')
+
+    return 'kept off on import, on for new meshes'
+
+
+def test_normals_round_trip():
+    """The block holds the artist's shading, and it used to be parsed and
+    then dropped."""
+    body = MINIMAL.replace(
+        'POLYGONS 1',
+        'NORMALS 1\n\t0 0 1 0 0 1 0 0 1\nPOLYGONS 1'
+    )
+    source, exported = roundTrip('withnormals', body)
+
+    check(exported[1][0].declaredNormals == 1, 'the normals were lost')
+
+    worst = 0.0
+
+    for a, b in zip(source[1][0].normals[0], exported[1][0].normals[0]):
+        dot = sum(x * y for x, y in zip(a, b))
+        worst = max(worst, math.degrees(
+            math.acos(max(-1.0, min(1.0, dot)))
+        ))
+
+    check(worst < 1.0,
+          'normals moved by {w:.2f} degrees'.format(w=worst))
+
+    return 'within {w:.3f} degrees'.format(w=worst)
+
+
+# ---------------------------------------------------------------- validation ---
+
+def test_polygon_count_limit():
+    """The game builds a 16 bit index buffer and refuses a level past
+    8192 polygons rather than drawing it."""
+    emptyScene()
+    makeModel('big', 'ico_sphere', subdivisions=6)
+    exportPie()
+
+    check(ADDON.exporter.errors, 'an oversized level was not reported')
+    check('8192' in ADDON.exporter.errors[0],
+          'the report does not name the limit: ' + ADDON.exporter.errors[0])
+
+    emptyScene()
+    makeModel('small', 'ico_sphere', subdivisions=4)
+    exportPie()
+    check(not ADDON.exporter.errors,
+          'a level within the limit was reported: '
+          + str(ADDON.exporter.errors))
+
+    return 'over and under 8192'
+
+
+def test_texture_name_characters():
+    """The game resolves a page by name, and cannot find one holding a
+    space or a path."""
+    for name, valid in (('page-34-buildings.png', True),
+                        ('my texture.png', False),
+                        ('texpages/page-34.png', False)):
+        emptyScene()
+        root = bpy.data.objects[makeModel('named').parent.name]
+        texMap = root.pie_tex_maps.add()
+        texMap.name = name
+        texMap['slot'] = 0
+        texMap['tileset'] = 0
+        exportPie()
+
+        check(bool(ADDON.exporter.errors) != valid,
+              '{n} should be {v}'.format(n=name,
+                                         v='accepted' if valid else 'refused'))
+
+    return '3 names'
+
+
+def test_empty_level_writes_its_directives():
+    """The game expects both directives on every level and ships
+    placeholder models carrying zero of each."""
+    emptyScene()
+    mesh = bpy.data.meshes.new('empty Level1')
+    ob = bpy.data.objects.new('empty Level1', mesh)
+    bpy.context.collection.objects.link(ob)
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.pie.make_model(name='empty', applyTransforms=True,
+                           readMaterials=False)
+
+    _, levels = readPie(exportPie())
+
+    check(levels[0].declaredPoints == 0, 'POINTS was not written')
+    check(levels[0].declaredPolygons == 0, 'POLYGONS was not written')
+    check(not ADDON.exporter.errors,
+          'an empty level was treated as an error')
+
+    return 'POINTS 0 and POLYGONS 0'
+
+
+# --------------------------------------------------------------------- model ---
+
+def test_object_transform_is_baked_in():
+    """A level's placement in the file is its geometry, and the exporter
+    reads mesh coordinates without looking at the object transform."""
+    emptyScene()
+    bpy.ops.mesh.primitive_cube_add(size=2.0)
+    ob = bpy.context.object
+    ob.location = (1.0, 0.0, 0.0)
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.pie.make_model(name='moved', applyTransforms=True,
+                           readMaterials=False)
+
+    _, levels = readPie(exportPie())
+    xs = [p[0] for p in levels[0].points]
+
+    check(round(min(xs)) == -100 + 100 and round(max(xs)) == 100 + 100,
+          'the move was not applied, x runs {a} to {b}'
+          .format(a=round(min(xs)), b=round(max(xs))))
+
+    return 'translation applied'
+
+
+def test_mirrored_object_keeps_faces_outward():
+    """A mirrored transform reverses which side of a face is the front, so
+    baking it in without reversing the winding turns the model inside
+    out."""
+    emptyScene()
+    bpy.ops.mesh.primitive_cube_add(size=2.0)
+    ob = bpy.context.object
+    ob.scale = (-1.0, 1.0, 1.0)
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.pie.make_model(name='mirrored', applyTransforms=True,
+                           readMaterials=False)
+
+    _, levels = readPie(exportPie())
+    level = levels[0]
+    outward = 0
+
+    for idx in level.polys:
+        normal = faceNormal(level.points, idx)
+
+        if normal is None:
+            continue
+
+        centre = [sum(level.points[i][k] for i in idx) / 3.0
+                  for k in range(3)]
+
+        if sum(a * b for a, b in zip(normal, centre)) > 0:
+            outward += 1
+
+    check(outward == len(level.polys),
+          '{n} of {t} faces point inward'
+          .format(n=len(level.polys) - outward, t=len(level.polys)))
+
+    return '{t} faces outward'.format(t=len(level.polys))
+
+
+def test_meshes_already_in_a_model_are_refused():
+    """Wrapping a level a second time would give it two roots."""
+    emptyScene()
+    makeModel('once')
+    level = [o for o in bpy.data.objects
+             if o.pie_object_prop.pieType == 'LEVEL'][0]
+    bpy.ops.object.select_all(action='DESELECT')
+    level.select_set(True)
+    bpy.context.view_layer.objects.active = level
+
+    try:
+        bpy.ops.pie.make_model(name='twice', applyTransforms=True,
+                               readMaterials=False)
+    except RuntimeError:
+        return 'refused'
+
+    raise AssertionError('a level was wrapped a second time')
+
+
+# -------------------------------------------------------------------- corpus ---
+
+def test_corpus_round_trip():
+    """Every model in a folder, imported and exported and compared."""
+    if not CORPUS:
+        raise Skip('pass --corpus to run this')
+
+    files = []
+
+    for dirpath, dirnames, names in os.walk(CORPUS):
+        dirnames[:] = [d for d in dirnames if d != '.git']
+        files += [os.path.join(dirpath, n) for n in sorted(names)
+                  if n.lower().endswith('.pie')]
+
+    check(files, 'no .pie files under ' + CORPUS)
+
+    problems = []
+
+    for path in sorted(files):
+        emptyScene()
+
+        try:
+            importPie(path)
+            written = exportPie(
+                os.path.splitext(os.path.basename(path))[0]
+            )
+        except Exception as err:                            # noqa: BLE001
+            problems.append('{f}: {e}'.format(
+                f=os.path.basename(path), e=err))
+            continue
+
+        source, exported = readPie(path), readPie(written)
+
+        if len(source[1]) != len(exported[1]):
+            problems.append('{f}: {a} levels became {b}'.format(
+                f=os.path.basename(path),
+                a=len(source[1]), b=len(exported[1])))
+            continue
+
+        for ii, (a, b) in enumerate(zip(source[1], exported[1]), start=1):
+            if len(a.polys) != len(b.polys):
+                problems.append('{f} level {i}: {x} polygons became {y}'
+                                .format(f=os.path.basename(path), i=ii,
+                                        x=len(a.polys), y=len(b.polys)))
+            elif a.connectors != b.connectors:
+                problems.append('{f} level {i}: connectors moved'
+                                .format(f=os.path.basename(path), i=ii))
+            elif a.declaredNormals != b.declaredNormals:
+                problems.append('{f} level {i}: {x} normals became {y}'
+                                .format(f=os.path.basename(path), i=ii,
+                                        x=a.declaredNormals,
+                                        y=b.declaredNormals))
+
+    check(not problems,
+          '{n} problem(s), first few:\n        '.format(n=len(problems))
+          + '\n        '.join(problems[:5]))
+
+    return '{n} model(s)'.format(n=len(files))
