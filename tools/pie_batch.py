@@ -171,8 +171,148 @@ def collect(paths):
     return sorted(set(found), key=lambda pair: pair[1])
 
 
+MTL_SLOTS = (
+    ('TEXTURE', 'map_Kd'),
+    ('NORMALMAP', 'map_Bump'),
+    ('SPECULARMAP', 'map_Ks'),
+)
+
+# .obj has no team mask, so it travels as a comment rather than being lost
+MTL_TCMASK = '# tcmask'
+
+
+def readMtlTcmasks(objPath):
+    """Team mask names this tool wrote into an .mtl, by material name."""
+    found = {}
+    mtlPath = os.path.splitext(objPath)[0] + '.mtl'
+
+    if not os.path.isfile(mtlPath):
+        return found
+
+    current = None
+
+    with open(mtlPath, 'r', encoding='utf-8', errors='replace') as fh:
+        for line in fh:
+            tokens = line.split()
+
+            if len(tokens) > 1 and tokens[0] == 'newmtl':
+                current = tokens[1]
+            elif line.startswith(MTL_TCMASK) and current and len(tokens) > 2:
+                found[current] = tokens[2]
+
+    return found
+
+
+def writeMtl(objPath, materials):
+    """Rewrite the map lines of an .mtl from the names a model declares.
+
+    Blender writes a map line only where it can trace an input straight
+    back to an image, which never covers the specular map and does not
+    survive the team mask being mixed in. The model itself knows the
+    names, so they are written from there instead.
+    """
+    mtlPath = os.path.splitext(objPath)[0] + '.mtl'
+
+    if not os.path.isfile(mtlPath):
+        return
+
+    with open(mtlPath, 'r', encoding='utf-8', errors='replace') as fh:
+        lines = fh.read().split('\n')
+
+    out = []
+    current = None
+
+    def emit():
+        maps = materials.get(current, {})
+
+        for slot, keyword in MTL_SLOTS:
+            if maps.get(slot):
+                out.append('%s %s' % (keyword, maps[slot]))
+
+        if maps.get('TCMASK'):
+            out.append('%s %s' % (MTL_TCMASK, maps['TCMASK']))
+
+    for line in lines:
+        tokens = line.split()
+
+        if tokens and tokens[0] == 'newmtl':
+            if current is not None:
+                emit()
+            current = tokens[1] if len(tokens) > 1 else None
+            out.append(line)
+        elif tokens and tokens[0] in ('map_Kd', 'map_Bump', 'map_Ks',
+                                      'map_Ka', 'map_d', 'norm', 'bump'):
+            continue
+        else:
+            out.append(line)
+
+    if current is not None:
+        emit()
+
+    with open(mtlPath, 'w') as fh:
+        fh.write('\n'.join(out))
+
+
+def restPose(root):
+    """Clear the pose, so that an export writes the model as authored.
+
+    .obj holds world coordinates, so an animated model would otherwise
+    carry whatever frame the scene happened to be on.
+    """
+    if not root.pose:
+        return
+
+    for bone in root.pose.bones:
+        bone.location = (0.0, 0.0, 0.0)
+        bone.rotation_euler = (0.0, 0.0, 0.0)
+        bone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        bone.scale = (1.0, 1.0, 1.0)
+
+    bpy.context.view_layer.update()
+
+
+def writeObj(addon, roots, written, args):
+    """Write the model as .obj, with an .mtl the model itself supplies."""
+    materials = {}
+    meshObs = []
+
+    for root in roots:
+        restPose(root)
+
+        for ob in root.children_recursive:
+            if (ob.type != 'MESH'
+                    or ob.pie_object_prop.pieType != 'LEVEL'):
+                continue
+
+            meshObs.append(ob)
+
+            for material in ob.data.materials:
+                if material is not None:
+                    maps = addon.pie_material.declaredMaps(material)
+                    # the .obj writer replaces spaces in a material name
+                    materials[material.name] = maps
+                    materials[material.name.replace(' ', '_')] = maps
+
+    if not meshObs:
+        raise ValueError('no level meshes to write')
+
+    bpy.ops.object.select_all(action='DESELECT')
+
+    for ob in meshObs:
+        ob.select_set(True)
+
+    bpy.ops.wm.obj_export(filepath=written, export_selected_objects=True,
+                          export_normals=True, export_uv=True,
+                          export_materials=True, path_mode='STRIP',
+                          forward_axis=args.forward, up_axis=args.up)
+
+    writeMtl(written, materials)
+
+
 def readObj(addon, source, args):
     """Import an .obj and give the meshes the structure a .pie needs."""
+    tcmasks = readMtlTcmasks(source)
+
     bpy.ops.wm.obj_import(filepath=source, forward_axis=args.forward,
                           up_axis=args.up, global_scale=args.scale)
 
@@ -184,8 +324,16 @@ def readObj(addon, source, args):
     if not meshObs:
         raise ValueError('no meshes in the file')
 
+    extra = {}
+
+    for ob in meshObs:
+        for material in ob.data.materials:
+            if material is not None and material.name in tcmasks:
+                extra['TCMASK'] = tcmasks[material.name]
+
     name = os.path.splitext(os.path.basename(source))[0]
-    root = addon.pie_model.makePieModel(bpy.context, name, meshObs)
+    root = addon.pie_model.makePieModel(bpy.context, name, meshObs,
+                                        extraTexMaps=extra)
 
     if args.normals != 'auto':
         for ob in meshObs:
@@ -229,18 +377,33 @@ def convert(addon, root, source, outDir, options, args):
         result['errors'].append('no root object was created')
         return result
 
+    written = os.path.join(
+        destDir,
+        os.path.splitext(os.path.basename(source))[0] + '.' + args.format
+    )
+
     try:
-        addon.exporter.pie_export(bpy.context.scene, destDir + os.sep, roots)
+        if args.format == 'obj':
+            writeObj(addon, roots, written, args)
+        else:
+            addon.exporter.pie_export(
+                bpy.context.scene, destDir + os.sep, roots
+            )
+            result['warnings'] = list(addon.exporter.warnings)
     except (OSError, ValueError, RuntimeError) as err:
         result['errors'].append('export: %s' % err)
         return result
 
-    result['warnings'] = list(addon.exporter.warnings)
-
-    written = os.path.join(
-        destDir, os.path.splitext(os.path.basename(source))[0] + '.pie'
-    )
     result['output'] = written
+
+    if args.format != 'pie':
+        if not os.path.isfile(written):
+            result['errors'].append('nothing was written to %s' % written)
+
+        if not args.quiet:
+            print('%s -> %s' % (source, written))
+
+        return result
 
     if not os.path.isfile(written):
         result['errors'].append('nothing was written to %s' % written)
@@ -278,6 +441,8 @@ def parseArgs(argv):
                         help='write the full report to this file')
     parser.add_argument('-q', '--quiet', action='store_true',
                         help='only print the summary')
+    parser.add_argument('--format', default='pie', choices=('pie', 'obj'),
+                        help='what to write, .pie by default')
     parser.add_argument('--normals', default='auto',
                         choices=('auto', 'always', 'never'),
                         help='write normals for a model read from .obj. '
@@ -309,7 +474,10 @@ def main():
     addon.exporter.verbose = not args.quiet
 
     options = addon.pie_import.ImportOptions(
-        createMaterials=args.materials, texDir=args.texdir
+        # writing .obj needs the materials, since that is where its own
+        # texture names come from
+        createMaterials=args.materials or args.format == 'obj',
+        texDir=args.texdir
     )
 
     outDir = args.out
