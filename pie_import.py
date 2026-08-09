@@ -66,6 +66,28 @@ def newTexAnimGroup(ob, poly, intUV):
         ob.pie_tex_anim_grps[grpII].imageHeight = float(poly[8])
 
 
+class ImportOptions():
+    """Settings for one import.
+
+    Held apart from the scene so that a script can drive an import without
+    building a scene first, and so that resetting the scene between files
+    does not reset them.
+    """
+
+    def __init__(self, createMaterials=True, texDir='',
+                 shadingModel='PRINCIPLED', teamColour=(0.0, 1.0, 0.0)):
+        self.createMaterials = createMaterials
+        self.texDir = texDir
+        self.shadingModel = shadingModel
+        self.teamColour = teamColour
+
+    @classmethod
+    def fromScene(cls, scene):
+        prop = scene.pie_import_prop
+        return cls(prop.createMaterials, prop.texDir, prop.shadingModel,
+                   tuple(prop.teamColour))
+
+
 class Importer():
 
     tex_map_ordered = []
@@ -547,11 +569,13 @@ class Importer():
 
         self.pie_loadTexMaps(pieParse, pieObject)
 
-    def pie_run_import(self, scene, piePath, pieName):
+    def pie_run_import(self, scene, piePath, pieName, options=None):
         self.scene = scene
         self.missing = []
 
-        options = scene.pie_import_prop
+        if options is None:
+            options = ImportOptions.fromScene(scene)
+
         self.createMaterials = options.createMaterials
         self.shadingModel = options.shadingModel
         self.teamColour = tuple(options.teamColour)
@@ -567,10 +591,13 @@ class Importer():
             if bpy.context.mode != 'OBJECT' and bpy.context.object:
                 bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
 
-    def pie_import_quick(self, scene, pieDir, pieMesh):
-        self.pie_run_import(scene, os.path.join(pieDir, pieMesh), pieMesh)
-
-    def pie_import(self, scene, pieDir):
+    def pie_import_quick(self, scene, pieDir, pieMesh, options=None):
         self.pie_run_import(
-            scene, pieDir, os.path.splitext(os.path.basename(pieDir))[0]
+            scene, os.path.join(pieDir, pieMesh), pieMesh, options
+        )
+
+    def pie_import(self, scene, pieDir, options=None):
+        self.pie_run_import(
+            scene, pieDir, os.path.splitext(os.path.basename(pieDir))[0],
+            options
         )
