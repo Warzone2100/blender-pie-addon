@@ -311,7 +311,9 @@ class Importer():
 
             # * NORMALS * #
 
-            self.pie_loadNormals(mesh, level)
+            meshOb.pie_object_prop.exportNormals = self.pie_loadNormals(
+                mesh, level
+            )
 
             # * SHADOW POINTS/POLYGONS * #
 
@@ -420,11 +422,13 @@ class Importer():
         artist's smoothing exactly. Corners are matched by vertex index
         rather than by position in the loop, because the winding was
         reversed when the polygon was built.
+
+        Returns True when a usable block was found and applied.
         """
         normals = level['NORMALS']
 
         if not normals or len(normals) != len(mesh.polygons):
-            return
+            return False
 
         loopNormals = [(0.0, 0.0, 1.0)] * len(mesh.loops)
 
@@ -450,6 +454,8 @@ class Importer():
             mesh.use_auto_smooth = True
 
         mesh.normals_split_custom_set(loopNormals)
+
+        return True
 
     def pie_loadTexMaps(self, pieParse, pieObject):
 
