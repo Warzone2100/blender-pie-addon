@@ -135,6 +135,7 @@ class PIE_TexDirList(bpy.types.UIList):
 class PIE_TexDirOperationAdd(bpy.types.Operator):
     bl_idname = 'pie.tex_dir_add'
     bl_label = 'Add texture directory'
+    bl_options = {'REGISTER', 'UNDO'}
     bl_description = 'Adds a folder to look in for texture pages'
 
     def execute(self, context):
@@ -148,6 +149,7 @@ class PIE_TexDirOperationAdd(bpy.types.Operator):
 class PIE_TexDirOperationRemove(bpy.types.Operator):
     bl_idname = 'pie.tex_dir_remove'
     bl_label = 'Remove texture directory'
+    bl_options = {'REGISTER', 'UNDO'}
     bl_description = 'Removes the selected folder'
 
     def execute(self, context):
@@ -163,6 +165,7 @@ class PIE_TexDirOperationRemove(bpy.types.Operator):
 class PIE_TexDirOperationMove(bpy.types.Operator):
     bl_idname = 'pie.tex_dir_move'
     bl_label = 'Move texture directory'
+    bl_options = {'REGISTER', 'UNDO'}
     bl_description = 'Moves the selected folder, which changes the order '\
                      'the folders are searched in'
 
@@ -266,8 +269,9 @@ class PIE_TexMapOperationAdd(bpy.types.Operator):
     bl_idname = 'pie.tex_map_add'
     bl_label = 'Add texture animation group'
     bl_description = 'Adds a texture animation group for the .pie model'
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         unusedSlot = getPieUnusedTexMapSlot(ob)
 
@@ -285,8 +289,9 @@ class PIE_TexMapOperationRemove(bpy.types.Operator):
     bl_idname = 'pie.tex_map_remove'
     bl_label = 'Remove texture animation group'
     bl_description = 'Removes the active texture animation group'
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         mapIndex = ob.pie_tex_maps_index
 
@@ -304,8 +309,9 @@ class PIE_TexMapOperationMove(bpy.types.Operator):
     bl_description = 'Moves the active texture animation group'
 
     shift: IntProp(name='shift', default=0)
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         ii = ob.pie_tex_maps_index
         iiShift = ii + self.shift
@@ -411,8 +417,9 @@ class PIE_TexAnimGrpOperationAdd(bpy.types.Operator):
     bl_idname = 'pie.tex_anim_grp_add'
     bl_label = 'Add texture animation group'
     bl_description = 'Adds a texture animation group for the .pie model'
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         name = 'Texture Animation Group ' + str(len(ob.pie_tex_anim_grps))
 
@@ -428,8 +435,9 @@ class PIE_TexAnimGrpOperationRemove(bpy.types.Operator):
     bl_idname = 'pie.tex_anim_grp_remove'
     bl_label = 'Remove texture animation group'
     bl_description = 'Removes the active texture animation group'
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         obMode = ob.mode == 'OBJECT'
         bpy.ops.object.mode_set(mode='EDIT', toggle=False)
@@ -461,8 +469,9 @@ class PIE_TexAnimGrpOperationMove(bpy.types.Operator):
     bl_description = 'Moves the active texture animation group'
 
     shift: IntProp(name='shift', default=0)
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         grpIndex = ob.pie_tex_anim_grps_index
         grpIndexShift = grpIndex + self.shift
@@ -498,8 +507,9 @@ class PIE_TexAnimGrpOperationSelect(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         return context.object and context.object.mode == 'EDIT'
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         bm = bmesh.from_edit_mesh(ob.data)
         tagLayer = getTexAnimGrp(bm)
@@ -521,8 +531,9 @@ class PIE_TexAnimGrpOperationSet(bpy.types.Operator):
     def poll(cls, context):
         return context.object and context.object.mode == 'EDIT'
 
+    bl_options = {'REGISTER', 'UNDO'}
 
-    def invoke(self, context, event):
+    def execute(self, context):
         ob = context.object
         bm = bmesh.from_edit_mesh(ob.data)
         tagLayer = getTexAnimGrp(bm)

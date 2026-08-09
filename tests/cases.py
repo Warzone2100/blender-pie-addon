@@ -996,6 +996,42 @@ def test_existing_connectors_kept_unless_replacing():
     return 'kept, then replaced'
 
 
+def test_operators_can_be_called_from_a_script():
+    """An operator which only defines invoke needs an event, so it cannot
+    be reached from a script or a headless session at all, and cannot be
+    tested either."""
+    missing = []
+    unregistered = []
+
+    for name in dir(ADDON):
+        value = getattr(ADDON, name)
+
+        if not isinstance(value, type):
+            continue
+
+        if not issubclass(value, bpy.types.Operator):
+            continue
+
+        if value is bpy.types.Operator:
+            continue
+
+        if 'execute' not in vars(value):
+            missing.append(name)
+
+        options = getattr(value, 'bl_options', set())
+
+        if 'UNDO' not in options:
+            unregistered.append(name)
+
+    check(not missing,
+          'these can only be reached with an event: ' + ', '.join(missing))
+    check(not unregistered,
+          'these change data without being undoable: '
+          + ', '.join(unregistered))
+
+    return 'all reachable and undoable'
+
+
 # ---------------------------------------------------------------- packaging ---
 
 def test_extension_manifest_is_valid():
