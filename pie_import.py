@@ -92,19 +92,14 @@ class Importer():
 
         for line in pie:
 
-            if len(line) <= 1:
+            # a comment can start anywhere on the line, and the part before
+            # it can be blank or contain nothing but whitespace
+            ls = line.split('#')[0].split()
+
+            if not ls:
                 continue
 
-            if line.startswith('#'):
-                continue
-
-            comments = line.split('#')
-
-            ls = comments.pop(0).split()
             fl = ls[0]
-
-            for ii in range(len(comments)):
-                comments[ii] = comments[ii].strip()
 
             if fl in self.headers:
                 reading = fl
