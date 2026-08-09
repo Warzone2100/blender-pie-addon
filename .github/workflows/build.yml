@@ -1,0 +1,42 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    name: Extension package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Blender as a module
+        # the oldest release the manifest supports, since its own tool is
+        # the one which has to accept the manifest, and what comes out
+        # installs on every version after it
+        run: python -m pip install "bpy==4.2.*"
+
+      - name: Build the package
+        id: build
+        run: python tools/build_extension.py
+
+      - name: Attach the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.name }}
+          path: ${{ steps.build.outputs.archive }}
+          if-no-files-found: error
