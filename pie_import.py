@@ -79,7 +79,10 @@ class Importer():
     ]
 
     def pie_parse(self, pieFile):
-        pie = open(pieFile, 'r')
+        with open(pieFile, 'r') as pie:
+            return self.pie_read(pie, os.path.basename(pieFile))
+
+    def pie_read(self, pie, pieName):
 
         pie_info = {
             'PIE': 0,
@@ -93,7 +96,7 @@ class Importer():
         lvl = -1
         reading = ''
 
-        for line in pie:
+        for lineNum, line in enumerate(pie, start=1):
 
             # a comment can start anywhere on the line, and the part before
             # it can be blank or contain nothing but whitespace
@@ -104,74 +107,81 @@ class Importer():
 
             fl = ls[0]
 
-            if fl in self.headers:
-                reading = fl
+            try:
+                if fl in self.headers:
+                    reading = fl
 
-                if fl in ['PIE', 'TYPE', 'INTERPOLATE']:
+                    if fl in ['PIE', 'TYPE', 'INTERPOLATE']:
 
-                    if lvl < 0:
-                        pie_info[fl] = int(ls[1])
-                    else:
-                        pie_info['LEVELS'][lvl][reading] = int(ls[1])
+                        if lvl < 0:
+                            pie_info[fl] = int(ls[1])
+                        else:
+                            pie_info['LEVELS'][lvl][reading] = int(ls[1])
 
-                elif fl in ['TEXTURE', 'TCMASK', 'NORMALMAP', 'SPECULARMAP']:
-                    tileset = ls[1]
-                    texname = ls[2]
+                    elif fl in ['TEXTURE', 'TCMASK', 'NORMALMAP', 'SPECULARMAP']:
+                        tileset = ls[1]
+                        texname = ls[2]
 
-                    if lvl < 0:
-                        pie_info['TEXMAPS'].append((texname, tileset, fl))
-                    else:
-                        pie_info['LEVELS'][lvl]['TEXMAPS'].append((texname, tileset, fl))
+                        if lvl < 0:
+                            pie_info['TEXMAPS'].append((texname, tileset, fl))
+                        else:
+                            pie_info['LEVELS'][lvl]['TEXMAPS'].append((texname, tileset, fl))
 
-                elif fl == 'EVENT':
-                    pie_info[fl].append([ls[1], ls[2]])
+                    elif fl == 'EVENT':
+                        pie_info[fl].append([ls[1], ls[2]])
 
-                elif fl == 'LEVEL':
-                    pie_info['LEVELS'].append({
-                        'TYPE': None,
-                        'INTERPOLATE': None,
-                        'TEXMAPS': [],
-                        'POINTS': [],
-                        'NORMALS': [],
-                        'POLYGONS': [],
-                        'CONNECTORS': [],
-                        'ANIMOBJECT': [],
-                        'SHADOWPOINTS': [],
-                        'SHADOWPOLYGONS': [],
-                    })
-                    lvl += 1
+                    elif fl == 'LEVEL':
+                        pie_info['LEVELS'].append({
+                            'TYPE': None,
+                            'INTERPOLATE': None,
+                            'TEXMAPS': [],
+                            'POINTS': [],
+                            'NORMALS': [],
+                            'POLYGONS': [],
+                            'CONNECTORS': [],
+                            'ANIMOBJECT': [],
+                            'SHADOWPOINTS': [],
+                            'SHADOWPOLYGONS': [],
+                        })
+                        lvl += 1
 
-                elif fl == 'ANIMOBJECT':
-                    pie_info['LEVELS'][lvl][fl].append(
-                        ([int(ls[1]), int(ls[2])])
+                    elif fl == 'ANIMOBJECT':
+                        pie_info['LEVELS'][lvl][fl].append(
+                            ([int(ls[1]), int(ls[2])])
+                        )
+
+                else:
+
+                    result = None
+
+                    if reading in ['POINTS', 'SHADOWPOINTS', 'CONNECTORS']:
+                        li = convertStrListToFloatList(ls)
+
+                        if reading == 'CONNECTORS':
+                            result = (li[0] * 0.01, li[1] * 0.01, li[2] * 0.01)
+                        else:
+                            result = (li[0] * 0.01, li[2] * 0.01, li[1] * 0.01)
+
+                    elif reading == 'POLYGONS':
+                        result = tuple(convertPolygonList(ls))
+
+                    elif reading == 'ANIMOBJECT':
+                        result = tuple(convertAnimTransformList(ls))
+
+                    elif reading == 'NORMALS':
+                        result = tuple(convertStrListToFloatList(ls))
+
+                    elif reading == 'SHADOWPOLYGONS':
+                        result = tuple(convertStrListToIntList(ls))
+
+                    if result is not None:
+                        pie_info['LEVELS'][lvl][reading].append(result)
+            except (IndexError, KeyError, ValueError) as err:
+                raise ValueError(
+                    '{f}, line {n}: {e}'.format(
+                        f=pieName, n=lineNum, e=err
                     )
-
-            else:
-
-                result = None
-
-                if reading in ['POINTS', 'SHADOWPOINTS', 'CONNECTORS']:
-                    li = convertStrListToFloatList(ls)
-
-                    if reading == 'CONNECTORS':
-                        result = (li[0] * 0.01, li[1] * 0.01, li[2] * 0.01)
-                    else:
-                        result = (li[0] * 0.01, li[2] * 0.01, li[1] * 0.01)
-
-                elif reading == 'POLYGONS':
-                    result = tuple(convertPolygonList(ls))
-
-                elif reading == 'ANIMOBJECT':
-                    result = tuple(convertAnimTransformList(ls))
-
-                elif reading == 'NORMALS':
-                    result = tuple(convertStrListToFloatList(ls))
-
-                elif reading == 'SHADOWPOLYGONS':
-                    result = tuple(convertStrListToIntList(ls))
-
-                if result is not None:
-                    pie_info['LEVELS'][lvl][reading].append(result)
+                ) from err
 
         return pie_info
 
@@ -468,18 +478,23 @@ class Importer():
 
         self.pie_loadTexMaps(pieParse, pieObject)
 
-    def pie_import_quick(self, scene, pieDir, pieMesh):
+    def pie_run_import(self, scene, piePath, pieName):
         self.scene = scene
 
-        pieParse = self.pie_parse(os.path.join(pieDir,pieMesh))
+        pieParse = self.pie_parse(piePath)
 
-        self.pie_generateBlenderObjects(pieParse, pieMesh)
+        try:
+            self.pie_generateBlenderObjects(pieParse, pieName)
+        finally:
+            # object generation switches modes several times, so a failure
+            # part way through can leave the scene in edit or pose mode
+            if bpy.context.mode != 'OBJECT' and bpy.context.object:
+                bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
+
+    def pie_import_quick(self, scene, pieDir, pieMesh):
+        self.pie_run_import(scene, os.path.join(pieDir, pieMesh), pieMesh)
 
     def pie_import(self, scene, pieDir):
-        self.scene = scene
-
-        pieParse = self.pie_parse(pieDir)
-
-        self.pie_generateBlenderObjects(
-            pieParse, os.path.splitext(os.path.basename(pieDir))[0]
+        self.pie_run_import(
+            scene, pieDir, os.path.splitext(os.path.basename(pieDir))[0]
         )

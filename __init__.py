@@ -716,7 +716,11 @@ class PIE_ImportOperationQuick(bpy.types.Operator):
             )
             return {'FINISHED'}
 
-        importer.pie_import_quick(scene, rootDir, fileName)
+        try:
+            importer.pie_import_quick(scene, rootDir, fileName)
+        except (OSError, ValueError) as err:
+            self.report({'ERROR'}, 'Could not import: {e}'.format(e=err))
+            return {'CANCELLED'}
 
         return {'FINISHED'}
 
@@ -739,7 +743,11 @@ class PIE_ImportOperation(bpy.types.Operator):
 
     def execute(self, context):
 
-        importer.pie_import(context.scene, self.properties.filepath)
+        try:
+            importer.pie_import(context.scene, self.properties.filepath)
+        except (OSError, ValueError) as err:
+            self.report({'ERROR'}, 'Could not import: {e}'.format(e=err))
+            return {'CANCELLED'}
 
         return {'FINISHED'}
 
