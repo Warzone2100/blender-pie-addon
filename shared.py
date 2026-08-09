@@ -12,6 +12,7 @@ PIE_TYPE_TCMASK = 0x10000
 
 
 import bpy
+import re
 
 
 e_PieVersion = (
@@ -71,6 +72,29 @@ e_TexMapTileset = (
     ('1', 'Urban', 'This texture will be used on game maps which use the Urban tileset'),
     ('2', 'Rockies', 'This texture will be used on game maps which use the Rockies tileset'),
 )
+
+
+def naturalNameKey(ob):
+    """Sort key for object names which compares digit runs by value.
+
+    Blender lists children in plain alphabetical order, which would place
+    "Level10" before "Level2" and permute the exported level indices.
+    """
+    return [int(part) if part.isdigit() else part.lower()
+            for part in re.split(r'(\d+)', ob.name)]
+
+
+def getLevelObjects(root):
+    """The model's level meshes, in the order the file holds them."""
+    found = []
+
+    for child in sorted(root.children, key=naturalNameKey):
+        if (child.pie_object_prop.pieType == 'LEVEL'
+                and child.type == 'MESH'):
+            found.append(child)
+            found.extend(getLevelObjects(child))
+
+    return found
 
 
 def getActionCurves(animData):
