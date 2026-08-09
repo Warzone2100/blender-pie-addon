@@ -405,6 +405,9 @@ class Importer():
                 if pie_tex_map[2] == 'TEXTURE':
                     objProp.texture = pie_tex_map[0]
 
+                elif pie_tex_map[2] == 'TCMASK':
+                    objProp.tcmaskTexture = pie_tex_map[0]
+
                 elif pie_tex_map[2] == 'NORMALMAP':
                     objProp.normal = pie_tex_map[0]
 

@@ -93,6 +93,10 @@ class Exporter():
                     pieFile.write(
                         '\nTEXTURE 0 {str} 0 0'.format(str=obProp.texture)
                     )
+                if obProp.tcmaskTexture:
+                    pieFile.write(
+                        '\nTCMASK 0 {str}'.format(str=obProp.tcmaskTexture)
+                    )
                 if obProp.normal:
                     pieFile.write(
                         '\nNORMALMAP 0 {str}'.format(str=obProp.normal)
