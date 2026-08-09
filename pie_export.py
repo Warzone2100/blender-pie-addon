@@ -121,11 +121,18 @@ def getTypeNumMask(prop):
 
 class Exporter():
 
+    # a batch run wants the summary, not a line per level
+    verbose = True
+
+    def log(self, message):
+        if self.verbose:
+            print(message)
+
     def note(self, message):
-        print('NOTE: ' + message)
+        self.log('NOTE: ' + message)
 
     def warn(self, message):
-        print('WARNING: ' + message)
+        self.log('WARNING: ' + message)
         self.warnings.append(message)
 
     def pie_buildNormals(self, child, bm, depsgraph, nameStr, lvl):
@@ -147,7 +154,7 @@ class Exporter():
             )
             return ''
 
-        print(
+        self.log(
             'Exporting {pie} level {num} normals'
             .format(pie=nameStr, num=lvl)
         )
@@ -178,7 +185,7 @@ class Exporter():
 
             pieFile = open(os.path.join(path, nameStr), 'w')
 
-            print('Exporting {pie} to {path}'.format(pie=nameStr, path=path))
+            self.log('Exporting {pie} to {path}'.format(pie=nameStr, path=path))
 
             ob.select_set(True)
 
@@ -256,7 +263,7 @@ class Exporter():
                 lvlObs = getDescendantObs(ob)
 
                 if lvlObs:
-                    print('Exporting {pie} levels'.format(pie=nameStr))
+                    self.log('Exporting {pie} levels'.format(pie=nameStr))
                     pieFile.write('\nLEVELS {num}'.format(num=len(lvlObs)))
 
                 for child in lvlObs:
@@ -269,7 +276,7 @@ class Exporter():
 
                     lvl += 1
 
-                    print(
+                    self.log(
                         'Exporting {pie} level {num}'
                         .format(pie=nameStr, num=lvl)
                     )
@@ -301,7 +308,7 @@ class Exporter():
                                 )
 
                     if bm.verts:
-                        print(
+                        self.log(
                             'Exporting {pie} level {num} points'
                             .format(pie=nameStr, num=lvl)
                         )
@@ -328,7 +335,7 @@ class Exporter():
                     if bm.faces:
                         faceStr = ''
                         degenerateUvs = 0
-                        print(
+                        self.log(
                             'Exporting {pie} level {num} polygons'
                             .format(pie=nameStr, num=lvl)
                         )
@@ -454,7 +461,7 @@ class Exporter():
                             connectorObs.append(connector)
 
                     if connectorObs:
-                        print(
+                        self.log(
                             'Exporting {pie} level {num} connectors'
                             .format(pie=nameStr, num=lvl)
                         )
@@ -502,7 +509,7 @@ class Exporter():
 
                             restFrame = bpy.context.scene.frame_current
 
-                            print(
+                            self.log(
                                 'Exporting {pie} level {num} animation = True'
                                 .format(pie=nameStr, num=lvl)
                             )
@@ -564,12 +571,12 @@ class Exporter():
 
                             bpy.context.scene.frame_set(restFrame)
                         else:
-                            print(
+                            self.log(
                                 'Exporting {pie} level {num} animation = False'
                                 .format(pie=nameStr, num=lvl)
                             )
                     else:
-                        print(
+                        self.log(
                             'Exporting {pie} level {num} animation = False'
                             .format(pie=nameStr, num=lvl)
                         )
@@ -601,7 +608,7 @@ class Exporter():
                     if exportShadow is not False:
 
                         if shBm.verts:
-                            print(
+                            self.log(
                                 'Exporting {pie} level {num} shadow points'
                                 .format(pie=nameStr, num=lvl)
                             )
@@ -626,7 +633,7 @@ class Exporter():
                                 )
 
                         if shBm.faces:
-                            print(
+                            self.log(
                                 'Exporting {pie} level {num} shadow polygons'
                                 .format(pie=nameStr, num=lvl)
                             )
