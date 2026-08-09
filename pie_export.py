@@ -25,7 +25,7 @@ import bmesh
 import math
 import os
 import re
-from .shared import getTexAnimGrp
+from .shared import getTexAnimGrp, PIE_POLY_TEX, PIE_POLY_TEXANIM
 
 
 def getCornerNormals(bm, sourceMesh, name):
@@ -455,7 +455,9 @@ class Exporter():
                                                 '{tagImg} {tagRate} {tagW} '
                                                 '{tagH} {uvx1} {uvy1} {uvx2} '
                                                 '{uvy2} {uvx3} {uvy3}').format(
-                                        type=4200,
+                                        type='{:x}'.format(
+                                            PIE_POLY_TEX | PIE_POLY_TEXANIM
+                                        ),
                                         v1=face.verts[0].index,
                                         v2=face.verts[2].index,
                                         v3=face.verts[1].index,
@@ -474,7 +476,7 @@ class Exporter():
                                 faceStr += ('\n\t{type} 3 {v1} {v2} {v3} '
                                             '{uvx1} {uvy1} {uvx2} {uvy2} '
                                             '{uvx3} {uvy3}').format(
-                                    type=200,
+                                    type='{:x}'.format(PIE_POLY_TEX),
                                     # Normals in Blender and in game are flipped
                                     # Import and export in opposite order to flip them
                                     v1=face.verts[0].index,
