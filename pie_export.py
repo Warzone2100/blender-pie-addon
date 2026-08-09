@@ -54,6 +54,18 @@ def getCornerNormals(bm, sourceMesh, name):
         bpy.data.meshes.remove(mesh)
 
 
+def hasNormalMap(root, child):
+    """True when either the root or the level names a normal map."""
+    if root.pie_object_prop.normal:
+        return True
+
+    for txm in list(root.pie_tex_maps) + list(child.pie_tex_maps):
+        if txm.slot == 'NORMALMAP' and txm.name:
+            return True
+
+    return False
+
+
 def uvIsDegenerate(uv):
     """True when the three corner UVs of a triangle have no area.
 
@@ -108,6 +120,9 @@ def getTypeNumMask(prop):
 
 
 class Exporter():
+
+    def note(self, message):
+        print('NOTE: ' + message)
 
     def warn(self, message):
         print('WARNING: ' + message)
@@ -326,6 +341,14 @@ class Exporter():
                             )
                         else:
                             normalStr = ''
+
+                            if hasNormalMap(ob, child):
+                                self.note(
+                                    '{pie} level {num} has a normal map but '
+                                    'writes no normals, so the game will read '
+                                    'the map as object space'
+                                    .format(pie=nameStr, num=lvl)
+                                )
 
                         if len(child.pie_tex_anim_grps):
                             texAnimGrpLayer = getTexAnimGrp(bm)
