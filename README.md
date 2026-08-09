@@ -58,6 +58,14 @@ The scripts in this addon currently support importing and exporting the followin
 
 `Make PIE model from selected meshes` in the PIE Object panel builds the root object and the levels around meshes which are not part of a model yet. Object transforms are baked into the mesh, because a level's placement in the file is its geometry, and texture names are read out of the material where there is one.
 
+### Building the extension
+
+```
+blender --background --factory-startup --python tools/build_extension.py
+```
+
+Blender packages it with the same tool the Extensions window uses, and the result is checked afterwards, since the manifest decides what goes in and a mistake there is quiet. The workflow in `.github/workflows/` builds it on every push with the oldest supported Blender and attaches the package to the run.
+
 ### Tests
 
 ```

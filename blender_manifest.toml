@@ -27,7 +27,9 @@ files = "Read and write .pie models and read texture pages"
 paths_exclude_pattern = [
   "__pycache__/",
   "/.git/",
+  "/.github/",
   "/.gitignore",
+  "/dist/",
   "/docs/",
   "/tests/",
   "/TODO.txt",
