@@ -44,6 +44,10 @@ The scripts in this addon currently support importing and exporting the followin
 
 *1. There may be some cases Blender will not interpret rotation keys in the same manner as the game.
 
+### Starting a model from other meshes
+
+`Make PIE model from selected meshes` in the PIE Object panel builds the root object and the levels around meshes which are not part of a model yet. Object transforms are baked into the mesh, because a level's placement in the file is its geometry, and texture names are read out of the material where there is one.
+
 ### Batch conversion
 
 Models can be converted or checked without opening Blender:
@@ -53,7 +57,9 @@ blender --background --factory-startup --python tools/pie_batch.py -- --out conv
 blender --background --factory-startup --python tools/pie_batch.py -- --check models/
 ```
 
-`--check` reads and rewrites every model into a temporary folder and throws the result away, reporting anything wrong with what it produced. It exits non-zero if any model failed, so a build can gate on it, and `--json` writes the full report. `--factory-startup` keeps a local Blender configuration from changing the result.
+Both `.pie` and `.obj` are read, and `.pie` is written. `--check` reads and rewrites every model into a temporary folder and throws the result away, reporting anything wrong with what it produced. It exits non-zero if any model failed, so a build can gate on it, and `--json` writes the full report. `--factory-startup` keeps a local Blender configuration from changing the result.
+
+An `.obj` carries geometry and materials and nothing else, so connectors, events, animation and the model flags take defaults. Whether a level writes normals follows whether the file carried any, and `--normals` overrides that.
 
 Importing also builds a material from the model's texture maps, so a model arrives textured rather than grey. Textures are looked for in a `texpages` folder at or above the model. The preview can either use a Principled BSDF or follow the game's own lighting, and it reads the normal map through whichever branch the game will use for that level.
 
