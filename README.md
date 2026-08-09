@@ -66,7 +66,12 @@ Most of the tests build what they need in Blender and read the result back, so t
 blender --background --factory-startup --python tests/run.py -- --corpus path/to/models
 ```
 
-The run exits non-zero if any test fails.
+The run exits non-zero if any test fails. It can also be run against Blender installed as a Python module, which is what the workflow in `.github/workflows/` does on both the oldest supported release and the current one:
+
+```
+python -m pip install "bpy==4.5.*"
+python tests/run.py
+```
 
 ### Batch conversion
 

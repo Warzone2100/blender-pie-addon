@@ -31,6 +31,7 @@ a test compares the file against an independent reading of it.
 
 import math
 import os
+import sys
 import tempfile
 
 import bpy
@@ -626,6 +627,34 @@ def test_meshes_already_in_a_model_are_refused():
         return 'refused'
 
     raise AssertionError('a level was wrapped a second time')
+
+
+# ---------------------------------------------------------------- packaging ---
+
+def test_extension_manifest_is_valid():
+    """An add-on with a manifest Blender will not read installs as
+    nothing at all on 4.2 and later."""
+    import subprocess
+
+    cli = os.path.join(bpy.utils.system_resource('SCRIPTS'), 'addons_core',
+                       'bl_pkg', 'cli', 'blender_ext.py')
+
+    if not os.path.isfile(cli):
+        raise Skip('this Blender has no extension tooling')
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    if not os.path.isfile(os.path.join(root, 'blender_manifest.toml')):
+        raise Skip('no manifest to check')
+
+    result = subprocess.run([sys.executable, cli, 'validate', root],
+                            capture_output=True, text=True)
+
+    check(result.returncode == 0,
+          'the manifest was rejected: '
+          + (result.stdout + result.stderr).strip())
+
+    return 'accepted by Blender'
 
 
 # -------------------------------------------------------------------- corpus ---
