@@ -88,7 +88,7 @@ An `.obj` carries geometry and materials and nothing else, so connectors, events
 
 Writing `.obj` builds the material file from the texture names the model declares rather than from the shader nodes, so all four maps travel, with the team mask as a comment which is read back. An animated model is written in its rest pose, since `.obj` holds world coordinates.
 
-Importing also builds a material from the model's texture maps, so a model arrives textured rather than grey. Textures are looked for in a `texpages` folder at or above the model. The preview can either use a Principled BSDF or follow the game's own lighting, and it reads the normal map through whichever branch the game will use for that level.
+Importing also builds a material from the model's texture maps, so a model arrives textured rather than grey. Textures are looked for in the folders listed under the import panel, then in a `texpages` folder at or above the model, then beside the model, which is the same order the game uses when a set of overrides is installed. A version 2 or 3 model which is flagged team coloured without naming a mask has its mask name worked out the way the game does. The preview can either use a Principled BSDF or follow the game's own lighting, and it reads the normal map through whichever branch the game will use for that level.
 
 ## Usage
 

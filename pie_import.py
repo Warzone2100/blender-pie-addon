@@ -96,18 +96,19 @@ class ImportOptions():
     does not reset them.
     """
 
-    def __init__(self, createMaterials=True, texDir='',
+    def __init__(self, createMaterials=True, texDirs=(),
                  shadingModel='PRINCIPLED', teamColour=(0.0, 1.0, 0.0)):
         self.createMaterials = createMaterials
-        self.texDir = texDir
+        self.texDirs = list(texDirs)
         self.shadingModel = shadingModel
         self.teamColour = teamColour
 
     @classmethod
     def fromScene(cls, scene):
         prop = scene.pie_import_prop
-        return cls(prop.createMaterials, prop.texDir, prop.shadingModel,
-                   tuple(prop.teamColour))
+        return cls(prop.createMaterials,
+                   [d.path for d in prop.texDirs if d.path],
+                   prop.shadingModel, tuple(prop.teamColour))
 
 
 class Importer():
@@ -245,7 +246,7 @@ class Importer():
 
         return pie_info
 
-    def pie_buildMaterial(self, pieParse, level, meshOb, tangentSpace):
+    def pie_buildMaterial(self, pieParse, level, meshOb, tangentSpace, root):
         """Attach a material built from the level's texture maps."""
         maps = pie_material.resolveTexMaps(
             pieParse['TEXMAPS'], level['TEXMAPS']
@@ -254,8 +255,17 @@ class Importer():
         if not maps:
             return
 
+        # a model which is flagged team coloured without naming a mask
+        # leaves the game to work the name out, so do the same rather than
+        # previewing it without its team colour
+        if 'TCMASK' not in maps and 'TEXTURE' in maps:
+            if root.pie_object_prop.tcMask:
+                maps['TCMASK'] = pie_material.deriveTcmaskName(
+                    maps['TEXTURE']
+                )
+
         material = pie_material.getMaterial(
-            maps, self.texDir, tangentSpace, self.shadingModel,
+            maps, self.texDirs, tangentSpace, self.shadingModel,
             self.teamColour, self.missing
         )
 
@@ -393,7 +403,8 @@ class Importer():
             # * MATERIAL * #
 
             if self.createMaterials:
-                self.pie_buildMaterial(pieParse, level, meshOb, hasNormals)
+                self.pie_buildMaterial(pieParse, level, meshOb, hasNormals,
+                                       armatureObject)
 
             # * SHADOW POINTS/POLYGONS * #
 
@@ -617,7 +628,7 @@ class Importer():
         self.createMaterials = options.createMaterials
         self.shadingModel = options.shadingModel
         self.teamColour = tuple(options.teamColour)
-        self.texDir = pie_material.findTextureDir(piePath, options.texDir)
+        self.texDirs = pie_material.findTextureDirs(piePath, options.texDirs)
 
         pieParse = self.pie_parse(piePath)
 
