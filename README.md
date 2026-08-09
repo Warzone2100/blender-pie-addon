@@ -27,11 +27,13 @@ The scripts in this addon currently support importing and exporting the followin
 
 * PIE Type
 * PIE Texture
+* PIE TCMask
 * PIE Normal Map
 * PIE Specular Map
 * PIE Events
 * PIE Levels
     * PIE Points
+    * PIE Normals
     * PIE Polygons
         * PIE Textured Polygons
         * PIE Animated Polygons
