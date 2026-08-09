@@ -513,7 +513,7 @@ class PIE_ObjectPanel(bpy.types.Panel):
         col.prop(field, 'roll', text='Roll to face camera')
         col.prop(field, 'pitch', text='Pitch to face camera')
         col.prop(field, 'reserved', text='Reserved (Compatibility)')
-        col.prop(field, 'stretch', text='Stretch to terrain')
+        col.prop(field, 'stretch', text='Do not stretch to terrain')
         col.prop(field, 'tcMask', text='Team Colored')
 
 
